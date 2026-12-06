@@ -7,12 +7,15 @@
 
 <title>About Us | Solvanta Logistics</title>
 
-<meta name="description" content="Learn about Solvanta Logistics, our logistics services, specialist storage, commercial sourcing, wholesale supply and distribution operations.">
+<meta name="description" content="Discover Solvanta Logistics, an international logistics and commercial supply company offering freight coordination, warehousing, specialist storage, product sourcing, wholesale supply and distribution.">
+
+<meta name="theme-color" content="#10213a">
 
 <style>
 :root {
   --navy: #10213a;
   --navy-light: #1b3455;
+  --navy-dark: #091729;
   --gold: #c9a45c;
   --gold-light: #e1c58d;
   --white: #ffffff;
@@ -30,12 +33,18 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 90px;
 }
 
 body {
   font-family: Arial, Helvetica, sans-serif;
   color: var(--text);
   line-height: 1.7;
+  background: var(--white);
+}
+
+img {
+  max-width: 100%;
 }
 
 a {
@@ -48,7 +57,9 @@ a {
   margin: auto;
 }
 
-/* NAVIGATION */
+/* =========================
+   NAVIGATION
+========================= */
 
 header {
   background: var(--navy);
@@ -67,10 +78,11 @@ header {
 }
 
 .logo {
-  color: white;
+  color: var(--white);
   font-size: 21px;
   font-weight: 800;
   letter-spacing: 1.5px;
+  line-height: 1.2;
 }
 
 .logo span {
@@ -78,18 +90,20 @@ header {
   color: var(--gold-light);
   font-size: 10px;
   letter-spacing: 3px;
+  margin-top: 3px;
 }
 
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 21px;
 }
 
 .nav-links a {
-  color: white;
+  color: var(--white);
   font-size: 13px;
   font-weight: 600;
+  transition: color .2s ease;
 }
 
 .nav-links a:hover,
@@ -97,37 +111,71 @@ header {
   color: var(--gold-light);
 }
 
-.nav-quote {
+.nav-links .nav-quote {
   background: var(--gold);
-  color: var(--navy) !important;
+  color: var(--navy);
   padding: 11px 17px;
   border-radius: 4px;
+}
+
+.nav-links .nav-quote:hover {
+  background: var(--gold-light);
+  color: var(--navy);
 }
 
 .menu-toggle {
   display: none;
   background: transparent;
-  color: white;
+  color: var(--white);
   border: none;
   font-size: 27px;
   cursor: pointer;
 }
 
-/* HERO */
+/* =========================
+   BUTTONS
+========================= */
+
+.btn {
+  display: inline-block;
+  padding: 13px 23px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 14px;
+  transition: .2s ease;
+}
+
+.btn-gold {
+  background: var(--gold);
+  color: var(--navy);
+}
+
+.btn-gold:hover {
+  background: var(--gold-light);
+  transform: translateY(-2px);
+}
+
+/* =========================
+   HERO
+========================= */
 
 .hero {
-  min-height: 510px;
+  min-height: 520px;
   display: flex;
   align-items: center;
   background:
-    linear-gradient(90deg, rgba(9,24,43,.94), rgba(9,24,43,.55)),
+    linear-gradient(
+      90deg,
+      rgba(9,24,43,.94),
+      rgba(9,24,43,.55)
+    ),
     url("images/about-hero-team.jpg") center/cover no-repeat;
-  color: white;
+  color: var(--white);
 }
 
 .hero-content {
   max-width: 760px;
-  padding: 85px 0;
+  padding: 90px 0;
 }
 
 .eyebrow {
@@ -149,29 +197,12 @@ header {
   color: #e2e8f0;
   max-width: 650px;
   font-size: 17px;
-  margin-bottom: 28px;
+  margin-bottom: 30px;
 }
 
-.btn {
-  display: inline-block;
-  padding: 13px 23px;
-  border-radius: 4px;
-  font-weight: 700;
-  font-size: 14px;
-  transition: .2s;
-}
-
-.btn-gold {
-  background: var(--gold);
-  color: var(--navy);
-}
-
-.btn-gold:hover {
-  background: var(--gold-light);
-  transform: translateY(-2px);
-}
-
-/* INTRODUCTION */
+/* =========================
+   GENERAL SECTIONS
+========================= */
 
 .section {
   padding: 85px 0;
@@ -198,6 +229,14 @@ header {
   max-width: 760px;
 }
 
+.section-description + .section-description {
+  margin-top: 20px;
+}
+
+/* =========================
+   COMPANY INTRODUCTION
+========================= */
+
 .intro-grid {
   display: grid;
   grid-template-columns: 1.1fr .9fr;
@@ -205,14 +244,22 @@ header {
   align-items: center;
 }
 
+.intro-copy p {
+  color: var(--muted);
+  margin-bottom: 18px;
+}
+
 .intro-image img {
+  display: block;
   width: 100%;
   height: 430px;
   object-fit: cover;
   border-radius: 8px;
 }
 
-/* BUSINESS AREAS */
+/* =========================
+   BUSINESS AREAS
+========================= */
 
 .business-areas {
   background: var(--light);
@@ -227,21 +274,27 @@ header {
 }
 
 .area-card {
-  background: white;
+  background: var(--white);
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
+  transition: transform .25s ease, box-shadow .25s ease;
+}
+
+.area-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 28px rgba(16,33,58,.09);
 }
 
 .area-card img {
-  width: 100%;
-  height: 250px;
-  object-fit: cover;
   display: block;
+  width: 100%;
+  height: 260px;
+  object-fit: cover;
 }
 
 .area-content {
-  padding: 27px;
+  padding: 28px;
 }
 
 .area-content h3 {
@@ -262,15 +315,21 @@ header {
   font-size: 13px;
 }
 
-/* MISSION AND VISION */
+.area-content a:hover {
+  color: var(--navy);
+}
+
+/* =========================
+   MISSION AND VISION
+========================= */
 
 .mission {
   background: var(--navy);
-  color: white;
+  color: var(--white);
 }
 
 .mission .section-heading {
-  color: white;
+  color: var(--white);
 }
 
 .mission .section-description {
@@ -285,7 +344,7 @@ header {
 }
 
 .mission-card {
-  padding: 32px;
+  padding: 34px;
   background: rgba(255,255,255,.06);
   border: 1px solid rgba(255,255,255,.12);
   border-radius: 8px;
@@ -302,7 +361,9 @@ header {
   font-size: 14px;
 }
 
-/* VALUES */
+/* =========================
+   BUSINESS VALUES
+========================= */
 
 .values {
   background: var(--light);
@@ -317,9 +378,14 @@ header {
 
 .value-card {
   padding: 27px;
-  background: white;
+  background: var(--white);
   border: 1px solid var(--border);
   border-radius: 7px;
+  transition: transform .2s ease;
+}
+
+.value-card:hover {
+  transform: translateY(-4px);
 }
 
 .value-card h3 {
@@ -333,7 +399,9 @@ header {
   font-size: 14px;
 }
 
-/* STORAGE */
+/* =========================
+   SPECIALIST STORAGE
+========================= */
 
 .storage {
   display: grid;
@@ -342,7 +410,8 @@ header {
   align-items: center;
 }
 
-.storage img {
+.storage-image img {
+  display: block;
   width: 100%;
   height: 390px;
   object-fit: cover;
@@ -354,33 +423,87 @@ header {
   margin-bottom: 17px;
 }
 
-/* TEAM */
+/* =========================
+   LEADERSHIP TEAM
+========================= */
 
 .team {
   background: var(--light);
   text-align: center;
 }
 
-.team img {
-  width: 100%;
-  max-width: 900px;
-  height: 380px;
-  object-fit: cover;
-  border-radius: 9px;
-  margin-top: 35px;
+.team-intro {
+  max-width: 760px;
+  margin: 0 auto;
 }
 
-/* CTA */
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+  margin-top: 45px;
+  text-align: left;
+}
+
+.leader-card {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+  box-shadow: 0 5px 20px rgba(16,33,58,.06);
+  transition: transform .25s ease, box-shadow .25s ease;
+}
+
+.leader-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 12px 28px rgba(16,33,58,.12);
+}
+
+.leader-card img {
+  display: block;
+  width: 100%;
+  height: 290px;
+  object-fit: cover;
+  object-position: center top;
+}
+
+.leader-info {
+  padding: 22px 18px 25px;
+}
+
+.leader-info h3 {
+  color: var(--navy);
+  font-size: 18px;
+  line-height: 1.4;
+  margin-bottom: 7px;
+}
+
+.leader-role {
+  color: #a47d35;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  line-height: 1.6;
+}
+
+/* =========================
+   CALL TO ACTION
+========================= */
 
 .cta {
   background: var(--navy-light);
-  color: white;
+  color: var(--white);
   text-align: center;
   padding: 75px 0;
 }
 
+.cta .section-label {
+  color: var(--gold-light);
+}
+
 .cta h2 {
-  font-size: 34px;
+  font-size: clamp(28px, 3vw, 36px);
   margin-bottom: 15px;
 }
 
@@ -390,11 +513,13 @@ header {
   color: #d6deea;
 }
 
-/* FOOTER */
+/* =========================
+   FOOTER
+========================= */
 
 footer {
-  background: #091729;
-  color: white;
+  background: var(--navy-dark);
+  color: var(--white);
   padding: 55px 0 22px;
 }
 
@@ -426,6 +551,11 @@ footer a:hover {
   color: var(--gold-light);
 }
 
+.footer-description {
+  margin-top: 18px;
+  max-width: 330px;
+}
+
 .copyright {
   border-top: 1px solid rgba(255,255,255,.13);
   padding-top: 20px;
@@ -434,7 +564,9 @@ footer a:hover {
   color: #9eacbd;
 }
 
-/* WHATSAPP */
+/* =========================
+   WHATSAPP BUTTON
+========================= */
 
 .whatsapp {
   position: fixed;
@@ -444,7 +576,7 @@ footer a:hover {
   width: 54px;
   height: 54px;
   background: #20b966;
-  color: white;
+  color: var(--white);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -452,11 +584,19 @@ footer a:hover {
   font-size: 25px;
   font-weight: bold;
   box-shadow: 0 4px 15px rgba(0,0,0,.2);
+  transition: transform .2s ease;
 }
 
-/* MOBILE */
+.whatsapp:hover {
+  transform: scale(1.08);
+  color: var(--white);
+}
 
-@media(max-width: 900px) {
+/* =========================
+   TABLET RESPONSIVENESS
+========================= */
+
+@media(max-width: 1000px) {
   .nav-links {
     gap: 12px;
   }
@@ -464,9 +604,18 @@ footer a:hover {
   .nav-links a {
     font-size: 11px;
   }
+
+  .team-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
+/* =========================
+   MOBILE RESPONSIVENESS
+========================= */
+
 @media(max-width: 700px) {
+
   .navbar {
     min-height: 70px;
   }
@@ -498,9 +647,10 @@ footer a:hover {
     border-bottom: 1px solid rgba(255,255,255,.1);
   }
 
-  .nav-quote {
+  .nav-links .nav-quote {
     text-align: center;
     margin-top: 10px;
+    border: none;
   }
 
   .hero {
@@ -511,32 +661,116 @@ footer a:hover {
     padding: 65px 0;
   }
 
+  .hero p {
+    font-size: 15px;
+  }
+
+  .section {
+    padding: 65px 0;
+  }
+
+  .business-areas {
+    padding: 65px 0;
+  }
+
   .intro-grid,
   .area-grid,
   .mission-grid,
-  .values-grid,
   .storage,
   .footer-grid {
     grid-template-columns: 1fr;
   }
 
   .intro-image img,
-  .storage img {
+  .storage-image img {
     height: 280px;
   }
 
-  .team img {
+  .values-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .team-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px;
+  }
+
+  .leader-card img {
     height: 250px;
   }
 
-  .cta h2 {
-    font-size: 28px;
+  .leader-info {
+    padding: 16px 12px 20px;
+  }
+
+  .leader-info h3 {
+    font-size: 16px;
+  }
+
+  .leader-role {
+    font-size: 10px;
+  }
+
+  .cta {
+    padding: 60px 0;
+  }
+
+  .whatsapp {
+    width: 50px;
+    height: 50px;
+    left: 15px;
+    bottom: 15px;
+  }
+}
+
+/* SMALL MOBILE */
+
+@media(max-width: 480px) {
+
+  .values-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .team-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .leader-card img {
+    height: 340px;
+  }
+
+  .leader-info {
+    padding: 20px;
+  }
+
+  .leader-info h3 {
+    font-size: 18px;
+  }
+
+  .leader-role {
+    font-size: 12px;
+  }
+
+  .mission-card {
+    padding: 25px;
+  }
+
+  .area-content {
+    padding: 22px;
+  }
+
+  .hero h1 {
+    font-size: 38px;
   }
 }
 </style>
 </head>
 
 <body>
+
+<!-- =========================
+     HEADER AND NAVIGATION
+========================= -->
 
 <header>
   <div class="container navbar">
@@ -546,18 +780,31 @@ footer a:hover {
       <span>LOGISTICS</span>
     </a>
 
-    <button class="menu-toggle"
+    <button
+      class="menu-toggle"
+      id="menuToggle"
       aria-label="Open navigation"
       aria-expanded="false"
-      onclick="toggleMenu()">☰</button>
+      aria-controls="navLinks"
+      onclick="toggleMenu()"
+    >☰</button>
 
     <nav class="nav-links" id="navLinks">
+
       <a href="index.html">Home</a>
+
       <a href="about.html" class="active">About Us</a>
+
       <a href="services.html">Services</a>
+
       <a href="commercial.html">Commercial Operations</a>
+
       <a href="index.html#track">Track Shipment</a>
-      <a href="index.html#contact" class="nav-quote">Get a Quote</a>
+
+      <a href="index.html#contact" class="nav-quote">
+        Get a Quote
+      </a>
+
     </nav>
 
   </div>
@@ -565,15 +812,22 @@ footer a:hover {
 
 <main>
 
-<!-- HERO -->
+<!-- =========================
+     HERO SECTION
+========================= -->
 
 <section class="hero">
   <div class="container">
+
     <div class="hero-content">
 
-      <div class="eyebrow">About Solvanta Logistics</div>
+      <div class="eyebrow">
+        About Solvanta Logistics
+      </div>
 
-      <h1>Connecting Businesses, Products & Markets</h1>
+      <h1>
+        Connecting Businesses, Products &amp; Markets
+      </h1>
 
       <p>
         We are an international logistics and commercial
@@ -587,31 +841,35 @@ footer a:hover {
       </a>
 
     </div>
+
   </div>
 </section>
 
-<!-- WHO WE ARE -->
+<!-- =========================
+     WHO WE ARE
+========================= -->
 
 <section class="section">
   <div class="container intro-grid">
 
-    <div>
-      <div class="section-label">Who We Are</div>
+    <div class="intro-copy">
+
+      <div class="section-label">
+        Who We Are
+      </div>
 
       <h2 class="section-heading">
         About Solvanta Logistics
       </h2>
 
-      <p class="section-description">
+      <p>
         Solvanta Logistics is an international logistics
         and commercial supply company focused on connecting
         businesses with products, suppliers and coordinated
         logistics solutions.
       </p>
 
-      <br>
-
-      <p class="section-description">
+      <p>
         Our business operates across two complementary
         areas: logistics operations and commercial operations.
         Through these activities, we support transportation,
@@ -619,31 +877,39 @@ footer a:hover {
         requirements.
       </p>
 
-      <br>
-
-      <p class="section-description">
+      <p>
         We aim to establish productive relationships with
         manufacturers, wholesalers, logistics providers,
         distribution partners and business customers.
         Our approach is built around effective coordination,
         clear communication and practical commercial solutions.
       </p>
+
     </div>
 
     <div class="intro-image">
-      <img src="images/about-warehouse-team.jpg"
-           alt="Professional logistics team working in a warehouse">
+
+      <img
+        src="images/about-warehouse-team.jpg"
+        alt="Professional logistics team working in a warehouse"
+        loading="lazy"
+      >
+
     </div>
 
   </div>
 </section>
 
-<!-- OUR BUSINESS -->
+<!-- =========================
+     OUR BUSINESS AREAS
+========================= -->
 
 <section class="business-areas">
   <div class="container">
 
-    <div class="section-label">Our Business</div>
+    <div class="section-label">
+      Our Business
+    </div>
 
     <h2 class="section-heading">
       Two Complementary Areas of Operation
@@ -657,11 +923,18 @@ footer a:hover {
 
     <div class="area-grid">
 
+      <!-- LOGISTICS OPERATIONS -->
+
       <article class="area-card">
-        <img src="images/about-logistics.jpg"
-             alt="International logistics and freight operations">
+
+        <img
+          src="images/about-logistics.jpg"
+          alt="International logistics and freight operations"
+          loading="lazy"
+        >
 
         <div class="area-content">
+
           <h3>Logistics Operations</h3>
 
           <p>
@@ -673,16 +946,25 @@ footer a:hover {
           </p>
 
           <a href="services.html">
-            Explore Logistics Services →
+            Explore Logistics Services &rarr;
           </a>
+
         </div>
+
       </article>
 
+      <!-- COMMERCIAL OPERATIONS -->
+
       <article class="area-card">
-        <img src="images/about-commercial.jpg"
-             alt="Commercial procurement and product supply">
+
+        <img
+          src="images/about-commercial.jpg"
+          alt="Commercial procurement and product supply"
+          loading="lazy"
+        >
 
         <div class="area-content">
+
           <h3>Commercial Operations</h3>
 
           <p>
@@ -693,24 +975,31 @@ footer a:hover {
           </p>
 
           <a href="commercial.html">
-            Explore Commercial Operations →
+            Explore Commercial Operations &rarr;
           </a>
+
         </div>
+
       </article>
 
     </div>
+
   </div>
 </section>
 
-<!-- MISSION AND VISION -->
+<!-- =========================
+     MISSION AND VISION
+========================= -->
 
 <section class="section mission">
   <div class="container">
 
-    <div class="section-label">Our Purpose</div>
+    <div class="section-label">
+      Our Purpose
+    </div>
 
     <h2 class="section-heading">
-      Our Mission & Vision
+      Our Mission &amp; Vision
     </h2>
 
     <p class="section-description">
@@ -722,6 +1011,7 @@ footer a:hover {
     <div class="mission-grid">
 
       <div class="mission-card">
+
         <h3>Our Mission</h3>
 
         <p>
@@ -731,9 +1021,11 @@ footer a:hover {
           responsible service delivery and strong
           business relationships.
         </p>
+
       </div>
 
       <div class="mission-card">
+
         <h3>Our Vision</h3>
 
         <p>
@@ -742,18 +1034,24 @@ footer a:hover {
           business, supporting the movement, sourcing
           and distribution of products across markets.
         </p>
+
       </div>
 
     </div>
+
   </div>
 </section>
 
-<!-- OUR VALUES -->
+<!-- =========================
+     BUSINESS VALUES
+========================= -->
 
 <section class="section values">
   <div class="container">
 
-    <div class="section-label">What Guides Us</div>
+    <div class="section-label">
+      What Guides Us
+    </div>
 
     <h2 class="section-heading">
       Our Business Values
@@ -767,70 +1065,100 @@ footer a:hover {
     <div class="values-grid">
 
       <div class="value-card">
+
         <h3>Reliability</h3>
+
         <p>
           We value clear communication, responsible
           coordination and dependable business relationships.
         </p>
+
       </div>
 
       <div class="value-card">
+
         <h3>Professionalism</h3>
+
         <p>
           We approach enquiries, commercial relationships
           and service requirements with care and attention.
         </p>
+
       </div>
 
       <div class="value-card">
+
         <h3>Partnership</h3>
+
         <p>
           We believe effective collaboration with suppliers,
           customers and service providers creates
           long-term business opportunities.
         </p>
+
       </div>
 
       <div class="value-card">
+
         <h3>Accountability</h3>
+
         <p>
           We aim to communicate requirements, service
           arrangements and expectations clearly.
         </p>
+
       </div>
 
       <div class="value-card">
+
         <h3>Adaptability</h3>
+
         <p>
           We recognise that different customers and
           industries require different commercial
           and logistics solutions.
         </p>
+
       </div>
 
       <div class="value-card">
+
         <h3>Continuous Development</h3>
+
         <p>
           We seek opportunities to develop our services,
           capabilities and business relationships.
         </p>
+
       </div>
 
     </div>
+
   </div>
 </section>
 
-<!-- SPECIALIST STORAGE -->
+<!-- =========================
+     SPECIALIST STORAGE
+========================= -->
 
 <section class="section">
   <div class="container storage">
 
-    <img src="images/about-specialist-storage.jpg"
-         alt="Careful handling of a delicate piano in storage">
+    <div class="storage-image">
+
+      <img
+        src="images/about-specialist-storage.jpg"
+        alt="Careful handling of a delicate piano in storage"
+        loading="lazy"
+      >
+
+    </div>
 
     <div class="storage-copy">
 
-      <div class="section-label">Specialist Storage</div>
+      <div class="section-label">
+        Specialist Storage
+      </div>
 
       <h2 class="section-heading">
         Care Beyond Conventional Storage
@@ -860,40 +1188,141 @@ footer a:hover {
       </a>
 
     </div>
+
   </div>
 </section>
 
-<!-- OUR PEOPLE -->
+<!-- =========================
+     LEADERSHIP TEAM
+========================= -->
 
 <section class="section team">
   <div class="container">
 
-    <div class="section-label">People & Coordination</div>
+    <div class="section-label">
+      Our Leadership
+    </div>
 
     <h2 class="section-heading">
-      Building Relationships Through Business
+      The People Behind Solvanta Logistics
     </h2>
 
-    <p class="section-description">
-      Our business is built around communication,
-      coordination and collaboration with customers,
-      manufacturers, suppliers and logistics partners.
+    <p class="section-description team-intro">
+      Our leadership team brings together executive
+      oversight, financial management, operational
+      coordination and commercial procurement to support
+      our business activities and international operations.
     </p>
 
-    <img src="images/solvanta-team.jpg"
-         alt="Illustrative professional logistics team">
+    <div class="team-grid">
+
+      <!-- ANTHONY GODSON -->
+
+      <article class="leader-card">
+
+        <img
+          src="images/anthony-godson.jpg"
+          alt="Anthony Godson, Chief Executive Officer"
+          loading="lazy"
+        >
+
+        <div class="leader-info">
+
+          <h3>Anthony Godson</h3>
+
+          <div class="leader-role">
+            Chief Executive Officer (CEO)
+          </div>
+
+        </div>
+
+      </article>
+
+      <!-- JORDAN HART -->
+
+      <article class="leader-card">
+
+        <img
+          src="images/jordan-hart.png"
+          alt="Jordan Hart, Chief Financial Officer"
+          loading="lazy"
+        >
+
+        <div class="leader-info">
+
+          <h3>Jordan Hart</h3>
+
+          <div class="leader-role">
+            Chief Financial Officer (CFO)
+          </div>
+
+        </div>
+
+      </article>
+
+      <!-- XIANG-YANG LI -->
+
+      <article class="leader-card">
+
+        <img
+          src="images/xiang-yang-li.jpg"
+          alt="Xiang-Yang Li, Chief Operating Officer"
+          loading="lazy"
+        >
+
+        <div class="leader-info">
+
+          <h3>Xiang-Yang Li</h3>
+
+          <div class="leader-role">
+            Chief Operating Officer (COO)
+          </div>
+
+        </div>
+
+      </article>
+
+      <!-- CAITLIN GOLDBRIDGE -->
+
+      <article class="leader-card">
+
+        <img
+          src="images/caitlin-goldbridge.jpg"
+          alt="Caitlin Goldbridge, Procurement and Sales Manager"
+          loading="lazy"
+        >
+
+        <div class="leader-info">
+
+          <h3>Caitlin Goldbridge</h3>
+
+          <div class="leader-role">
+            Procurement &amp; Sales Manager
+          </div>
+
+        </div>
+
+      </article>
+
+    </div>
 
   </div>
 </section>
 
-<!-- CALL TO ACTION -->
+<!-- =========================
+     CALL TO ACTION
+========================= -->
 
 <section class="cta">
   <div class="container">
 
-    <div class="section-label">Let's Connect</div>
+    <div class="section-label">
+      Let's Connect
+    </div>
 
-    <h2>Let's Build a Business Relationship</h2>
+    <h2>
+      Let's Build a Business Relationship
+    </h2>
 
     <p>
       Whether you are looking for logistics coordination,
@@ -911,37 +1340,55 @@ footer a:hover {
 
 </main>
 
-<!-- FOOTER -->
+<!-- =========================
+     FOOTER
+========================= -->
 
 <footer>
   <div class="container">
 
     <div class="footer-grid">
 
+      <!-- COMPANY INFORMATION -->
+
       <div>
+
         <a href="index.html" class="logo">
           SOLVANTA
           <span>LOGISTICS</span>
         </a>
 
-        <p style="margin-top:18px; max-width:330px;">
+        <p class="footer-description">
           Your World. Our Network.
 
           Connecting logistics, storage, commercial
           sourcing and distribution opportunities.
         </p>
+
       </div>
 
+      <!-- QUICK LINKS -->
+
       <div>
+
         <h3>Quick Links</h3>
+
         <a href="index.html">Home</a>
+
         <a href="about.html">About Us</a>
+
         <a href="services.html">Our Services</a>
+
         <a href="commercial.html">Commercial Operations</a>
+
         <a href="index.html#track">Track Shipment</a>
+
       </div>
 
+      <!-- CONTACT DETAILS -->
+
       <div>
+
         <h3>Contact</h3>
 
         <a href="mailto:info@solvantalogistics.com">
@@ -949,35 +1396,57 @@ footer a:hover {
         </a>
 
         <a href="tel:5037176047">
-           503 717 6047
+          503 717 6047
+        </a>
+
+        <a href="https://wa.me/19713615379"
+           target="_blank"
+           rel="noopener">
+          WhatsApp Support
         </a>
 
         <a href="index.html#contact">
           Send an Enquiry
         </a>
+
       </div>
 
     </div>
 
     <div class="copyright">
-      © 2026 Solvanta Logistics. All rights reserved.
+
+      &copy; 2026 Solvanta Logistics. All rights reserved.
+
       <br>
+
       Your World. Our Network.
+
     </div>
 
   </div>
 </footer>
 
-<a class="whatsapp"
-   href="https://wa.me/19713615379"
-   target="_blank"
-   rel="noopener"
-   aria-label="Contact Solvanta Logistics on WhatsApp">W</a>
+<!-- =========================
+     WHATSAPP BUTTON
+========================= -->
+
+<a
+  class="whatsapp"
+  href="https://wa.me/19713615379"
+  target="_blank"
+  rel="noopener"
+  aria-label="Contact Solvanta Logistics on WhatsApp"
+>W</a>
+
+<!-- =========================
+     JAVASCRIPT
+========================= -->
 
 <script>
 function toggleMenu() {
+
   const menu = document.getElementById("navLinks");
-  const button = document.querySelector(".menu-toggle");
+  const button = document.getElementById("menuToggle");
 
   menu.classList.toggle("show");
 
@@ -985,15 +1454,24 @@ function toggleMenu() {
     "aria-expanded",
     menu.classList.contains("show")
   );
+
 }
 
-document.querySelectorAll(".nav-links a").forEach(link => {
-  link.addEventListener("click", () => {
-    document.getElementById("navLinks").classList.remove("show");
+// Close mobile navigation after selecting a link
 
-    document.querySelector(".menu-toggle")
-      .setAttribute("aria-expanded", "false");
+document.querySelectorAll(".nav-links a").forEach(link => {
+
+  link.addEventListener("click", () => {
+
+    const menu = document.getElementById("navLinks");
+    const button = document.getElementById("menuToggle");
+
+    menu.classList.remove("show");
+
+    button.setAttribute("aria-expanded", "false");
+
   });
+
 });
 </script>
 
