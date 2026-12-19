@@ -366,6 +366,24 @@
         </div>
         <button type="submit" id="loginBtn">Sign in securely</button>
       </form>
+      <section id="mfaPanel" class="hidden">
+        <h2 id="mfaHeading">Authenticator verification</h2>
+        <div id="mfaSetup" class="hidden">
+          <p>In your authenticator app, add a time-based account using this setup key:</p>
+          <code id="mfaSecret" style="overflow-wrap:anywhere;user-select:all"></code>
+        </div>
+        <form id="mfaForm">
+          <label for="mfaCode">Authenticator code or recovery code</label>
+          <input id="mfaCode" autocomplete="one-time-code" required maxlength="40">
+          <button type="submit">Verify</button>
+        </form>
+        <div id="mfaRecovery" class="hidden">
+          <h3>Save your recovery codes privately</h3>
+          <pre id="mfaCodes" style="white-space:pre-wrap"></pre>
+          <p>Wait for a fresh authenticator code, then sign in again.</p>
+        </div>
+        <button type="button" id="mfaCancel" class="secondary">Return to sign in</button>
+      </section>
       <p class="muted small" style="margin-top:18px">If you cannot sign in, contact your system administrator.</p>
     </section>
 
