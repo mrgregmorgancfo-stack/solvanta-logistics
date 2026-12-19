@@ -1,3 +1,5 @@
+import {authRoute,sessionUser,hashPassword} from "./_auth.js";
+import {originAllowed,audit} from "./_security.js";
 
 const ALLOWED_STATUSES = [
   "Booking Confirmed",
@@ -10,14 +12,13 @@ const ALLOWED_STATUSES = [
   "Shipment Received"
 ];
 
-const SESSION_SECONDS = 60 * 60 * 8;
-const enc = value => new TextEncoder().encode(String(value));
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
       ...headers
     }
   });
@@ -27,92 +28,10 @@ function fail(message, status = 400) {
   return json({ ok: false, error: message }, status);
 }
 
-function b64url(bytes) {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-}
-
-function unb64url(s) {
-  s = s.replace(/-/g, "+").replace(/_/g, "/");
-  while (s.length % 4) s += "=";
-  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
-}
-
-async function sign(value, secret) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  return b64url(
-    new Uint8Array(await crypto.subtle.sign("HMAC", key, enc(value)))
-  );
-}
-
-async function makeSession(user, env) {
-  const payload = b64url(enc(JSON.stringify({
-    sub: user.id,
-    email: user.email,
-    role: user.role,
-    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS
-  })));
-
-  return `${payload}.${await sign(payload, env.SESSION_SECRET)}`;
-}
-
-async function getSession(request, env) {
-  const cookie = request.headers.get("Cookie") || "";
-
-  const token = cookie.split(";")
-    .map(v => v.trim())
-    .find(v => v.startsWith("solvanta_session="))
-    ?.slice("solvanta_session=".length);
-
-  if (!token || !env.SESSION_SECRET) return null;
-
-  const parts = token.split(".");
-
-  if (
-    parts.length !== 2 ||
-    (await sign(parts[0], env.SESSION_SECRET)) !== parts[1]
-  ) return null;
-
-  try {
-    const payload = JSON.parse(
-      new TextDecoder().decode(unb64url(parts[0]))
-    );
-
-    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) {
-      return null;
-    }
-
-    const user = await env.DB.prepare(
-      "SELECT id, email, role, active FROM staff_users WHERE id = ?"
-    ).bind(payload.sub).first();
-
-    if (!user || !user.active) return null;
-
-    return user;
-  } catch {
-    return null;
-  }
-}
-
-async function requireAdmin(request, env) {
-  const user = await getSession(request, env);
-
-  if (!user) {
-    return { response: fail("Please sign in again.", 401) };
-  }
-
-  return { user };
-}
-
-function cookieHeader(value, maxAge = SESSION_SECONDS) {
-  return `solvanta_session=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
+async function requireStaff(request,env) {
+  const user=await sessionUser(request,env);
+  if(!user){await audit(env,request,"private_access",{outcome:"denied"});return {response:fail("Please sign in again.",401)};}
+  return {user};
 }
 
 function normalEmail(value) {
@@ -315,42 +234,6 @@ async function sendShipmentEmail(env, shipment, eventType = "status") {
   };
 }
 
-// PASSWORD SECURITY
-
-async function hashPassword(
-  password,
-  salt = crypto.getRandomValues(new Uint8Array(16))
-) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"]
-  );
-
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt,
-      iterations: 100000,
-      hash: "SHA-256"
-    },
-    key,
-    256
-  );
-
-  return {
-    salt: b64url(salt),
-    hash: b64url(new Uint8Array(bits))
-  };
-}
-
-async function verifyPassword(password, salt, expected) {
-  const result = await hashPassword(password, unb64url(salt));
-  return result.hash === expected;
-}
-
 // SHIPMENT REFERENCE
 
 function refCode() {
@@ -372,18 +255,6 @@ async function readBody(request) {
     return await request.json();
   } catch {
     return null;
-  }
-}
-
-function sameOrigin(request) {
-  const origin = request.headers.get("Origin");
-
-  if (!origin) return true;
-
-  try {
-    return new URL(origin).host === new URL(request.url).host;
-  } catch {
-    return false;
   }
 }
 
@@ -413,19 +284,7 @@ export async function onRequest(context) {
     return fail("The database is not configured yet.", 503);
   }
 
-  if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
-    return fail(
-      "The session secret is not configured correctly.",
-      503
-    );
-  }
-
-  if (
-    ["POST", "PATCH", "DELETE"].includes(method) &&
-    !sameOrigin(request)
-  ) {
-    return fail("Request origin rejected.", 403);
-  }
+  if (!originAllowed(request)) return fail("Request origin rejected.",403);
 
   // HEALTH CHECK
 
@@ -436,115 +295,9 @@ export async function onRequest(context) {
     });
   }
 
-  // LOGIN
-
-  if (path === "auth/login" && method === "POST") {
-    const body = await readBody(request);
-
-    if (!body) return fail("Enter your email and password.");
-
-    const email = normalEmail(body.email);
-    const password = String(body.password || "");
-
-    if (
-      !validEmail(email) ||
-      password.length < 1 ||
-      password.length > 200
-    ) {
-      return fail("Invalid email or password.", 401);
-    }
-
-    let user = await env.DB.prepare(
-      "SELECT id, email, role, password_salt, password_hash, active FROM staff_users WHERE email = ?"
-    ).bind(email).first();
-
-    const count = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM staff_users"
-    ).first();
-
-    // First administrator bootstrap.
-
-    if (
-      !user &&
-      Number(count?.n || 0) === 0 &&
-      normalEmail(env.BOOTSTRAP_ADMIN_EMAIL) === email &&
-      env.BOOTSTRAP_ADMIN_PASSWORD &&
-      String(env.BOOTSTRAP_ADMIN_PASSWORD).length >= 14 &&
-      password === env.BOOTSTRAP_ADMIN_PASSWORD
-    ) {
-      const id = crypto.randomUUID();
-      const pw = await hashPassword(password);
-
-      await env.DB.prepare(
-        "INSERT INTO staff_users (id, email, role, password_salt, password_hash, active, created_at) VALUES (?, ?, 'admin', ?, ?, 1, ?)"
-      ).bind(
-        id,
-        email,
-        pw.salt,
-        pw.hash,
-        new Date().toISOString()
-      ).run();
-
-      user = {
-        id,
-        email,
-        role: "admin",
-        active: 1
-      };
-    }
-
-    if (
-      !user ||
-      !user.active ||
-      !(await verifyPassword(
-        password,
-        user.password_salt,
-        user.password_hash
-      ))
-    ) {
-      return fail("Invalid email or password.", 401);
-    }
-
-    const token = await makeSession(user, env);
-
-    return json(
-      {
-        ok: true,
-        user: {
-          email: user.email,
-          role: user.role
-        }
-      },
-      200,
-      {
-        "set-cookie": cookieHeader(token)
-      }
-    );
-  }
-
-  // CURRENT USER
-
-  if (path === "auth/me" && method === "GET") {
-    const user = await getSession(request, env);
-
-    if (!user) return fail("Not signed in.", 401);
-
-    return json({
-      user: {
-        email: user.email,
-        role: user.role
-      }
-    });
-  }
-
-  // LOGOUT
-
-  if (path === "auth/logout" && method === "POST") {
-    return json(
-      { ok: true },
-      200,
-      { "set-cookie": cookieHeader("", 0) }
-    );
+  if (path.startsWith("auth/")) {
+    try { return await authRoute(path,method,request,env); }
+    catch(e){console.error("Authentication failed:",e?.name||"Error");return fail("Authentication temporarily unavailable.",503);}
   }
 
   // PUBLIC TRACKING
@@ -582,7 +335,7 @@ export async function onRequest(context) {
 
   // ADMIN AUTHENTICATION
 
-  const auth = await requireAdmin(request, env);
+  const auth = await requireStaff(request, env);
 
   if (auth.response) return auth.response;
 
@@ -862,6 +615,7 @@ export async function onRequest(context) {
       new Date().toISOString()
     ).run();
 
+    await audit(env,request,"staff_created",{userId:user.id,outcome:"success"});
     return json({ ok: true }, 201);
   }
 
@@ -906,44 +660,23 @@ export async function onRequest(context) {
       );
     }
 
-    if (typeof body?.active === "boolean") {
-      await env.DB.prepare(
-        "UPDATE staff_users SET active = ? WHERE id = ?"
-      ).bind(
-        body.active ? 1 : 0,
-        target.id
-      ).run();
+    if (!body || (body.role!==undefined && !["admin","staff"].includes(body.role)) ||
+        (body.active!==undefined && typeof body.active!=="boolean")) return fail("Invalid staff update.");
+    const statements=[];
+    if(typeof body.active==="boolean")statements.push(env.DB.prepare("UPDATE staff_users SET active=? WHERE id=?").bind(body.active?1:0,target.id));
+    if(body.role!==undefined)statements.push(env.DB.prepare("UPDATE staff_users SET role=? WHERE id=?").bind(body.role,target.id));
+    if(body.password!==undefined){
+      const password=String(body.password);
+      if(password.length<14||password.length>200)return fail("Use a password of at least 14 characters.");
+      const pw=await hashPassword(password);
+      statements.push(env.DB.prepare("UPDATE staff_users SET password_salt=?,password_hash=? WHERE id=?").bind(pw.salt,pw.hash,target.id));
     }
-
-    if (["admin", "staff"].includes(body?.role)) {
-      await env.DB.prepare(
-        "UPDATE staff_users SET role = ? WHERE id = ?"
-      ).bind(
-        body.role,
-        target.id
-      ).run();
+    if(statements.length){
+      statements.push(env.DB.prepare("DELETE FROM staff_sessions WHERE user_id=?").bind(target.id));
+      statements.push(env.DB.prepare("UPDATE staff_login_challenges SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL").bind(new Date().toISOString(),target.id));
+      await env.DB.batch(statements);
+      await audit(env,request,"staff_security_change",{userId:user.id,outcome:"success"});
     }
-
-    if (body?.password) {
-      const password = String(body.password);
-
-      if (password.length < 14 || password.length > 200) {
-        return fail(
-          "Use a password of at least 14 characters."
-        );
-      }
-
-      const pw = await hashPassword(password);
-
-      await env.DB.prepare(
-        "UPDATE staff_users SET password_salt = ?, password_hash = ? WHERE id = ?"
-      ).bind(
-        pw.salt,
-        pw.hash,
-        target.id
-      ).run();
-    }
-
     return json({ ok: true });
   }
 

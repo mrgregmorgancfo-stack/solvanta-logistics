@@ -15,6 +15,7 @@ const STATUSES = [
 const $ = id => document.getElementById(id);
 
 let currentUser = null;
+let mfaChallenge=null, mfaMode=null;
 let shipmentsCache = [];
 let invoiceItemCount = 0;
 
@@ -99,6 +100,13 @@ async function checkSession() {
 }
 
 function showLogin() {
+  $("loginForm").classList.remove("hidden");
+  $("mfaPanel").classList.add("hidden");
+  $("mfaSecret").textContent="";
+  $("mfaCodes").textContent="";
+  $("mfaCode").value="";
+  $("loginPassword").value="";
+  mfaChallenge=null; mfaMode=null;
   $("loginPanel").classList.remove("hidden");
   $("dashboard").classList.add("hidden");
 }
@@ -416,6 +424,23 @@ $("loginForm").addEventListener("submit", async e => {
       })
     });
 
+    $("loginPassword").value="";
+    if(data.requires_enrollment || data.requires_2fa){
+      mfaMode=data.requires_enrollment?"enroll":"verify";
+      mfaChallenge=data.challenge_token||null;
+      $("loginForm").classList.add("hidden");
+      $("mfaPanel").classList.remove("hidden");
+      $("mfaForm").classList.remove("hidden");
+      $("mfaRecovery").classList.add("hidden");
+      $("mfaSetup").classList.toggle("hidden",mfaMode!=="enroll");
+      $("mfaHeading").textContent=mfaMode==="enroll"?"Enroll your administrator authenticator":"Authenticator verification";
+      if(mfaMode==="enroll"){
+        const setup=await api("auth/mfa/setup",{method:"POST",body:"{}"});
+        $("mfaSecret").textContent=setup.secret;
+      }
+      $("mfaCode").focus();
+      return;
+    }
     currentUser = data.user;
 
     showDashboard();
@@ -430,6 +455,24 @@ $("loginForm").addEventListener("submit", async e => {
     showMessage($("loginMessage"), err.message, "error");
   }
 });
+
+$("mfaForm").addEventListener("submit",async e=>{
+  e.preventDefault(); const button=e.target.querySelector("button");button.disabled=true;
+  try {
+    const code=$("mfaCode").value.trim();
+    const data=await api(mfaMode==="enroll"?"auth/mfa/confirm":"auth/mfa/verify",{method:"POST",body:JSON.stringify({code,challenge_token:mfaChallenge})});
+    $("mfaCode").value="";
+    if(mfaMode==="enroll"){
+      $("mfaSecret").textContent="";$("mfaSetup").classList.add("hidden");
+      $("mfaForm").classList.add("hidden");$("mfaRecovery").classList.remove("hidden");$("mfaCodes").textContent=data.recovery_codes.join("\n");
+      return;
+    }
+    mfaChallenge=null; mfaMode=null; currentUser=data.user;
+    showDashboard();await loadShipments();if(currentUser.role==="admin")await loadStaff();
+  } catch (err){showMessage($("loginMessage"),err.message,"error");}
+  finally{button.disabled=false;}
+});
+$("mfaCancel").addEventListener("click",async()=>{try{await api("auth/logout",{method:"POST",body:"{}"});}catch(err){showMessage($("loginMessage"),err.message,"error");return;}showLogin();});
 
 // LOGOUT
 
