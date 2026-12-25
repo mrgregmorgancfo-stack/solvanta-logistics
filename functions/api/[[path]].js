@@ -463,14 +463,18 @@ export async function onRequest(context) {
     ).first();
 
     // First administrator bootstrap.
+    // Dedicated credentials only on this project's preview deployment hosts.
+    const previewHost = /^[a-z0-9-]+\.solvanta-logistics\.pages\.dev$/i.test(url.hostname);
+    const bootstrapEmail = previewHost ? env.PREVIEW_BOOTSTRAP_ADMIN_EMAIL : env.BOOTSTRAP_ADMIN_EMAIL;
+    const bootstrapPassword = previewHost ? env.PREVIEW_BOOTSTRAP_ADMIN_PASSWORD : env.BOOTSTRAP_ADMIN_PASSWORD;
 
     if (
       !user &&
       Number(count?.n || 0) === 0 &&
-      normalEmail(env.BOOTSTRAP_ADMIN_EMAIL) === email &&
-      env.BOOTSTRAP_ADMIN_PASSWORD &&
-      String(env.BOOTSTRAP_ADMIN_PASSWORD).length >= 14 &&
-      password === env.BOOTSTRAP_ADMIN_PASSWORD
+      normalEmail(bootstrapEmail) === email &&
+      bootstrapPassword &&
+      String(bootstrapPassword).length >= 14 &&
+      password === bootstrapPassword
     ) {
       const id = crypto.randomUUID();
       const pw = await hashPassword(password);
