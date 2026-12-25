@@ -601,13 +601,34 @@ export async function onRequest(context) {
     const list = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
     try {
       if (method === "GET") {
-        if (path === "suppliers") return reply({suppliers: await list("SELECT * FROM suppliers ORDER BY company_name LIMIT 250")});
-        if (path === "supplier-directory") return reply({contacts: await list("SELECT * FROM supplier_directory ORDER BY company_name, contact_name LIMIT 250")});
+        const page = Number(url.searchParams.get("page") || 1);
+        const limit = Number(url.searchParams.get("limit") || 50);
+        if (!Number.isSafeInteger(page) || page < 1 || page > 1000000 || !Number.isSafeInteger(limit) || limit < 1 || limit > 250) return fail("Invalid pagination.");
+        const q = (url.searchParams.get("q") || "").trim().slice(0,200);
+        const status = url.searchParams.get("status") || "";
+        if (status && !statuses.includes(status)) return fail("Invalid procurement status.");
+        const paginate = async (table, key, order, clauses, args) => {
+          const where = clauses.length ? " WHERE "+clauses.join(" AND ") : "";
+          const count = await db.prepare("SELECT COUNT(*) AS n FROM "+table+where).bind(...args).first();
+          const rows = await list("SELECT * FROM "+table+where+" ORDER BY "+order+" LIMIT ? OFFSET ?",...args,limit,(page-1)*limit);
+          return reply({[key]:rows,page,limit,total:Number(count.n)});
+        };
+        if (path === "suppliers" || path === "supplier-directory") {
+          const directory = path === "supplier-directory";
+          const clauses = [], args = [];
+          if (q) {
+            const columns = directory ? ["company_name","country","product_category","contact_name","phone_e164","email"] : ["company_name","country","product_category","general_email"];
+            clauses.push("("+columns.map(c=>"instr(lower(coalesce("+c+",'')),lower(?)) > 0").join(" OR ")+")");
+            args.push(...columns.map(()=>q));
+          }
+          if (status) {clauses.push("procurement_status = ?");args.push(status);}
+          return await paginate(directory?"supplier_directory":"suppliers",directory?"contacts":"suppliers",directory?"company_name, contact_name, contact_id":"company_name, id",clauses,args);
+        }
         if (supplier) {
           const row = await db.prepare("SELECT * FROM suppliers WHERE id = ?").bind(supplier[1]).first();
           return row ? reply({supplier:row}) : fail("Supplier not found.",404);
         }
-        if (contacts) return reply({contacts:await list("SELECT * FROM supplier_contacts WHERE supplier_id = ? ORDER BY contact_name LIMIT 250",contacts[1])});
+        if (contacts) return await paginate("supplier_contacts","contacts","contact_name, id",["supplier_id = ?"],[contacts[1]]);
       }
       if (method === "POST" || method === "PATCH") {
         const body = await readBody(request);
