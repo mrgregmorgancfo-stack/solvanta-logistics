@@ -588,6 +588,85 @@ export async function onRequest(context) {
 
   const user = auth.user;
 
+
+  // SUPPLIER MANAGEMENT (administrator only)
+  if (/^(suppliers|contacts|supplier-directory)(\/|$)/.test(path)) {
+    if (user.role !== "admin") return fail("Administrator access required.", 403);
+    const db = env.DB;
+    const reply = (data, status = 200) => json(data, status, {"Cache-Control":"no-store"});
+    const supplier = path.match(/^suppliers\/([0-9a-f-]+)$/i);
+    const contacts = path.match(/^suppliers\/([0-9a-f-]+)\/contacts$/i);
+    const contact = path.match(/^contacts\/([0-9a-f-]+)$/i);
+    const statuses = ["new","contacted","catalogue_received","quotation_requested","quotation_received","negotiating","approved","inactive"];
+    const list = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
+    try {
+      if (method === "GET") {
+        if (path === "suppliers") return reply({suppliers: await list("SELECT * FROM suppliers ORDER BY company_name LIMIT 250")});
+        if (path === "supplier-directory") return reply({contacts: await list("SELECT * FROM supplier_directory ORDER BY company_name, contact_name LIMIT 250")});
+        if (supplier) {
+          const row = await db.prepare("SELECT * FROM suppliers WHERE id = ?").bind(supplier[1]).first();
+          return row ? reply({supplier:row}) : fail("Supplier not found.",404);
+        }
+        if (contacts) return reply({contacts:await list("SELECT * FROM supplier_contacts WHERE supplier_id = ? ORDER BY contact_name LIMIT 250",contacts[1])});
+      }
+      if (method === "POST" || method === "PATCH") {
+        const body = await readBody(request);
+        if (!body || typeof body !== "object" || Array.isArray(body)) return fail("Invalid request body.");
+        const isSupplier = path === "suppliers" || !!supplier;
+        const isContact = !!contacts || !!contact;
+        if ((!isSupplier && !isContact) || (method === "POST" && (supplier || contact)) || (method === "PATCH" && (!supplier && !contact))) return fail("Endpoint not found.",404);
+        const fields = isSupplier ? {company_name:200,country:100,website:500,general_email:254,product_category:200,procurement_status:50,notes:4000} : {contact_name:200,job_title:200,email:254,phone_e164:16,extension:20,whatsapp:0,wechat:0,telegram:0,verification_status:50,source:500,do_not_contact:0,notes:4000};
+        const values = {};
+        for (const [key,max] of Object.entries(fields)) {
+          if (!Object.hasOwn(body,key)) continue;
+          const v = body[key];
+          if (max === 0) {
+            if (![true,false,0,1].includes(v)) return fail("Invalid flag: "+key);
+            values[key] = Number(v);
+          } else {
+            if (v !== null && (typeof v !== "string" || v.trim().length > max)) return fail("Invalid field: "+key);
+            values[key] = v === null ? null : v.trim() || null;
+          }
+        }
+        if (Object.hasOwn(values,"company_name") && !values.company_name || isSupplier && method === "POST" && !values.company_name) return fail("Company name is required.");
+        if (Object.hasOwn(values,"procurement_status") && !statuses.includes(values.procurement_status)) return fail("Invalid procurement status.");
+        if ((Object.hasOwn(values,"phone_e164") || isContact && method === "POST") && !/^\+[1-9][0-9]{1,14}$/.test(values.phone_e164 || "")) return fail("Use an E.164 phone number.");
+        if (Object.hasOwn(values,"verification_status") && !values.verification_status) return fail("Verification status is required.");
+        for (const key of ["email","general_email"]) if (values[key] && !validEmail(values[key])) return fail("Invalid email.");
+        if (values.website) {
+          try { if (!["http:","https:"].includes(new URL(values.website).protocol)) return fail("Invalid website."); } catch { return fail("Invalid website."); }
+        }
+        const table = isSupplier ? "suppliers" : "supplier_contacts";
+        if (method === "POST") {
+          const id = crypto.randomUUID();
+          values.id = id;
+          if (isSupplier) values.created_by = user.id;
+          else {
+            if (!await db.prepare("SELECT id FROM suppliers WHERE id = ?").bind(contacts[1]).first()) return fail("Supplier not found.",404);
+            values.supplier_id = contacts[1];
+          }
+          const keys = Object.keys(values);
+          await db.prepare("INSERT INTO "+table+" ("+keys.join(",")+") VALUES ("+keys.map(()=>"?").join(",")+")").bind(...Object.values(values)).run();
+          return reply({ok:true,id},201);
+        }
+        const keys = Object.keys(values);
+        if (!keys.length) return fail("No editable fields supplied.");
+        const id = (supplier || contact)[1];
+        const result = await db.prepare("UPDATE "+table+" SET "+keys.map(k=>k+" = ?").join(",")+" WHERE id = ?").bind(...Object.values(values),id).run();
+        return result.meta.changes ? reply({ok:true}) : fail("Record not found.",404);
+      }
+      if (method === "DELETE" && (supplier || contact)) {
+        const result = await db.prepare("DELETE FROM "+(supplier?"suppliers":"supplier_contacts")+" WHERE id = ?").bind((supplier||contact)[1]).run();
+        return result.meta.changes ? reply({ok:true}) : fail("Record not found.",404);
+      }
+      return fail("Endpoint not found.",404);
+    } catch (error) {
+      if (/UNIQUE constraint/i.test(String(error))) return fail("A contact with that phone number already exists.",409);
+      console.error("Supplier API database error",error);
+      return fail("Supplier operation failed.",500);
+    }
+  }
+
   // LIST SHIPMENTS
 
   if (path === "shipments" && method === "GET") {
