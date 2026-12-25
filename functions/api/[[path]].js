@@ -489,6 +489,8 @@ export async function onRequest(context) {
         id,
         email,
         role: "admin",
+        password_salt: pw.salt,
+        password_hash: pw.hash,
         active: 1
       };
     }
