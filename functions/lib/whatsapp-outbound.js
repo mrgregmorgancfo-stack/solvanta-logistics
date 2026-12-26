@@ -55,18 +55,26 @@ export async function outbound(request,env,user,path,transport=fetch){
  const conversation=await stmt("SELECT c.id FROM supplier_conversations c WHERE c.phone_number_id=? AND c.peer_id=? AND EXISTS(SELECT 1 FROM supplier_messages m WHERE m.conversation_id=c.id AND m.direction='inbound' AND m.provider_timestamp NOT GLOB '*[^0-9]*' AND CAST(m.provider_timestamp AS INTEGER) BETWEEN ? AND ?) ",phone,peer,now-86340,now).first();
  if(!conversation)return fail("Service window closed",403);
  const hash=await digest(b.text);
+ const authorizationGuard=`EXISTS(SELECT 1 FROM supplier_contacts sc WHERE sc.id=? AND sc.phone_e164=? AND sc.whatsapp=1 AND sc.do_not_contact=0)
+ AND EXISTS(SELECT 1 FROM contact_consents cc JOIN whatsapp_consent_audit a ON a.id=cc.id WHERE cc.id=(SELECT latest.id FROM contact_consents latest WHERE latest.contact_id=? AND latest.channel='whatsapp' ORDER BY latest.recorded_at DESC,CASE latest.state WHEN 'revoked' THEN 0 ELSE 1 END,latest.id DESC LIMIT 1) AND cc.state='granted' AND a.state='granted' AND a.contact_id=cc.contact_id AND a.peer_id=?)`;
+ const authorizationArgs=[c.id,c.phone_e164,c.id,peer];
+ const authorized=()=>stmt("SELECT 1 AS authorized WHERE "+authorizationGuard,...authorizationArgs).first();
  // Reserve and enforce all rolling limits in one atomic SQLite write.
  const reserved=await stmt(`INSERT OR IGNORE INTO whatsapp_dispatches(id,actor_id,contact_id,phone_number_id,peer_id,body_hash,state)
  SELECT ?,?,?,?,?,?,'pending'
- WHERE (SELECT COUNT(*) FROM whatsapp_dispatches WHERE phone_number_id=? AND peer_id=? AND created_at>=datetime('now','-60 seconds'))<1
+ WHERE ${authorizationGuard}
+ AND (SELECT COUNT(*) FROM whatsapp_dispatches WHERE phone_number_id=? AND peer_id=? AND created_at>=datetime('now','-60 seconds'))<1
  AND (SELECT COUNT(*) FROM whatsapp_dispatches WHERE actor_id=? AND created_at>=datetime('now','-1 hour'))<10
  AND (SELECT COUNT(*) FROM whatsapp_dispatches WHERE phone_number_id=? AND created_at>=datetime('now','-1 day'))<50`,
- b.dispatch_id,user.id,c.id,phone,peer,hash,phone,peer,user.id,phone).run();
+ b.dispatch_id,user.id,c.id,phone,peer,hash,...authorizationArgs,phone,peer,user.id,phone).run();
  if(!reserved.meta.changes){
   const existing=await stmt("SELECT id FROM whatsapp_dispatches WHERE id=?",b.dispatch_id).first();
   if(existing)return fail("Dispatch already reserved; do not retry",409);
+  if(!await authorized())return fail("Contact authorization changed",403);
   return fail("Dispatch rate limit reached",429);
  }
+ // Retain a blocked reservation as a conservative no-retry record.
+ if(!await authorized())return fail("Contact authorization changed; dispatch not sent",403);
  try{
  const res=await transport("https://graph.facebook.com/"+env.WHATSAPP_GRAPH_VERSION+"/"+phone+"/messages",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{"Authorization":"Bearer "+env.WHATSAPP_ACCESS_TOKEN,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to:peer,type:"text",text:{body:b.text}})});
  const data=await res.json();
