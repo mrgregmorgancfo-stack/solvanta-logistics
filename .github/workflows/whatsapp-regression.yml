@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/whatsapp-webhook.test.mjs
+      - run: node --test tests/whatsapp-webhook.test.mjs tests/whatsapp-outbound.test.mjs
       - run: python -m unittest discover -s tests -p test_whatsapp_preview_e2e.py
       - run: |
           python - <<'PY'
@@ -26,6 +26,9 @@ jobs:
           migration=Path('migrations/001_whatsapp.sql').read_text()
           db.executescript(migration)
           db.executescript(migration)
+          outbound=Path('migrations/002_whatsapp_outbound.sql').read_text()
+          db.executescript(outbound)
+          db.executescript(outbound)
           assert not db.execute('PRAGMA foreign_key_check').fetchall()
           assert len(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('supplier_conversations','supplier_messages','message_status_events','webhook_events','contact_consents')").fetchall())==5
           PY
