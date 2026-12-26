@@ -1,11 +1,11 @@
 // Internal HTTP adapter. Requires a verified principal from an external auth layer.
 import {handleSupplierRpc} from './supplier-mcp-protocol.js';
-export async function supplierMcpHttp(request,env,principal){
+export async function supplierMcpHttp(request,env,principal,expectedHost="feature-supplier-management.solvanta-logistics.pages.dev"){
  const headers={"Cache-Control":"no-store","Content-Type":"application/json","X-Content-Type-Options":"nosniff"};
  const response=(status,body)=>new Response(body===null?null:JSON.stringify(body),{status,headers});
  if(principal?.role!=="admin"||!principal.id)return response(401,{error:"Authentication required"});
  const url=new URL(request.url);
- if(url.hostname!=="feature-supplier-management.solvanta-logistics.pages.dev"||env.SUPPLIER_MCP_ENABLED!=="true")return response(404,{error:"Not found"});
+ if(url.hostname!==expectedHost||env.SUPPLIER_MCP_ENABLED!=="true")return response(404,{error:"Not found"});
  const origin=request.headers.get("Origin");
  if(origin&&origin!==url.origin)return response(403,{error:"Origin rejected"});
  if(request.method!=="POST")return response(405,{error:"Method not allowed"});
