@@ -94,7 +94,8 @@ export async function outbound(request,env,user,path,transport=fetch){
  const data=await res.json();
  const provider=data?.messages?.[0]?.id;
  if(!res.ok||typeof provider!=="string"||!provider||provider.length>512)throw Error("Provider response uncertain");
- await db.batch([stmt("INSERT INTO supplier_messages(id,conversation_id,provider_message_id,direction,message_type,body) VALUES(?,?,?,'outbound','text',?)",crypto.randomUUID(),conversation.id,provider,b.text),stmt("UPDATE whatsapp_dispatches SET state='accepted',provider_message_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND (provider_message_id IS NULL OR provider_message_id=?)",provider,b.dispatch_id,provider)]);
+ const persisted=await db.batch([stmt("UPDATE whatsapp_dispatches SET state='accepted',provider_message_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND (provider_message_id IS NULL OR provider_message_id=?)",provider,b.dispatch_id,provider),stmt("INSERT INTO supplier_messages(id,conversation_id,provider_message_id,direction,message_type,body) SELECT ?,?,?,'outbound','text',? WHERE EXISTS(SELECT 1 FROM whatsapp_dispatches WHERE id=? AND provider_message_id=? AND state='accepted')",crypto.randomUUID(),conversation.id,provider,b.text,b.dispatch_id,provider)]);
+ if(persisted[0]?.meta?.changes!==1||persisted[1]?.meta?.changes!==1)throw Error("Dispatch correlation conflict");
  return reply({ok:true,state:"accepted",dispatch_id:b.dispatch_id,provider_message_id:provider},201);
  }catch{await stmt("UPDATE whatsapp_dispatches SET state='unknown',updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='pending'",b.dispatch_id).run();return fail("Dispatch outcome uncertain; reconcile before retrying",502);}
  }catch{console.warn("whatsapp_outbound_operation_failed");return fail("Operation failed; check dispatch before retrying",503);}
