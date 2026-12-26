@@ -15,6 +15,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/whatsapp-webhook.test.mjs
+      - run: python -m unittest discover -s tests -p test_whatsapp_preview_e2e.py
       - run: |
           python - <<'PY'
           import sqlite3
