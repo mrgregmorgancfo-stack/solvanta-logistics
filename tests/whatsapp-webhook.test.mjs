@@ -81,3 +81,16 @@ test('signed status correlates uncertain dispatch by opaque ID and recipient',as
  assert.match(batch[0].sql,/UPDATE OR IGNORE whatsapp_dispatches/);
  assert.deepEqual(batch[0].args,['wamid.fixture',id,'123','12025550123']);
 });
+
+test('preview requires explicit inbound allowlist for messages and statuses',async()=>{
+ const payload={object:'whatsapp_business_account',entry:[{id:'456',changes:[{field:'messages',value:{metadata:{phone_number_id:'123'},messages:[{id:'m1',from:'12025550123',type:'text',text:{body:'allowed'}},{id:'m2',from:'12025550124',type:'text',text:{body:'excluded'}}],statuses:[{id:'s1',recipient_id:'12025550123',status:'sent',timestamp:'1'},{id:'s2',recipient_id:'12025550124',status:'sent',timestamp:'1'}]}}]}]};
+ const request=()=>new Request('https://feature-supplier-management.solvanta-logistics.pages.dev/api/whatsapp/webhook',post(payload));
+ let batches=[];const DB={prepare(sql){return {bind(...args){return {sql,args};}}},async batch(s){batches.push(s);}};
+ for(const list of [undefined,'','invalid','+12025550123,invalid']){
+  assert.equal((await onRequest({request:request(),env:{...env,DB,WHATSAPP_INBOUND_ALLOWED_RECIPIENTS:list}})).status,200);
+ }
+ assert.equal(batches.length,0);
+ assert.equal((await onRequest({request:request(),env:{...env,DB,WHATSAPP_INBOUND_ALLOWED_RECIPIENTS:'+12025550123'}})).status,200);
+ assert.equal(batches.length,1);assert.equal(batches[0].length,4);
+ assert.ok(!JSON.stringify(batches).includes('excluded'));assert.ok(!JSON.stringify(batches).includes('12025550124'));
+});
