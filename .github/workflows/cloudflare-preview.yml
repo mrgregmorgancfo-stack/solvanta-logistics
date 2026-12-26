@@ -21,7 +21,7 @@ jobs:
           token = os.environ.get('CF_TOKEN')
           if not token:
               print('Preview credential not configured; no API call made.')
-              raise SystemExit(0)
+              raise SystemExit(1)
           base = 'https://api.cloudflare.com/client/v4/accounts/8fbba879d17acc1fd320a36bbd207db9'
           def get(path):
               req = urllib.request.Request(base + path, headers={'Authorization': 'Bearer ' + token})
