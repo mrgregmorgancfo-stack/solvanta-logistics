@@ -1,5 +1,7 @@
-# Preview MCP Worker scaffold
+# Preview MCP Worker
 
-Not deployed. The entry point returns 404 for every request. Public URLs are disabled and the only D1 binding targets the fixed preview database. D1 bindings themselves are not read-only; the application must enforce read-only operations.
+The dedicated Worker and custom domain are provisioned. Managed OAuth is configured on the exact hostname with a single administrator allow policy. The deployed scaffold remains disabled. The source validates Access JWT signatures, issuer, audience, expiry and active D1 administrator status before dispatching read-only tools.
 
-Before deployment: select an OAuth issuer compatible with the intended client, implement and test token verification and scope mapping, configure an explicit preview hostname, and verify isolation. Do not copy production credentials or enable outbound WhatsApp. Do not run wrangler deploy from this scaffold until the release gates are satisfied.
+The only D1 binding is the fixed preview database. D1 bindings are not inherently read-only. No production credentials or outbound messaging are permitted. Keep SUPPLIER_MCP_ENABLED=false until regression, live OAuth discovery, negative authentication and interactive login tests are complete. Production requires separate final release confirmation.
+
+The earlier Access SaaS OIDC app is unused by Managed OAuth; retain its secret until migration cleanup is reviewed. Never commit secrets.
