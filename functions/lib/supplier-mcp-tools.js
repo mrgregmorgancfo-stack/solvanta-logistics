@@ -18,7 +18,7 @@ export async function callSupplierTool(db,user,name,args,config={}){
  if(name==="supplier_get"||name==="supplier_contacts"||name==="whatsapp_eligibility"){
   if(Object.keys(args).length!==1||typeof args.id!=="string"||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(args.id))throw Error("Invalid supplier ID");
   if(name==="whatsapp_eligibility"){
-   if(!/^\\d+$/.test(config.phoneNumberId||""))throw Error("WhatsApp configuration unavailable");
+   if(!/^\d+$/.test(config.phoneNumberId||""))throw Error("WhatsApp configuration unavailable");
    const record=await db.prepare(`SELECT c.id,c.whatsapp,c.do_not_contact,CASE WHEN EXISTS(SELECT 1 FROM whatsapp_suppressions s WHERE s.phone_number_id=? AND s.peer_id=substr(c.phone_e164,2)) THEN 1 ELSE 0 END AS suppressed, (SELECT CASE WHEN a.peer_id=substr(c.phone_e164,2) AND a.state='granted' AND a.contact_id=c.id AND cc.state='granted' THEN 'granted' ELSE 'not_granted' END FROM contact_consents cc LEFT JOIN whatsapp_consent_audit a ON a.id=cc.id WHERE cc.contact_id=c.id AND cc.channel='whatsapp' ORDER BY cc.recorded_at DESC,CASE cc.state WHEN 'revoked' THEN 0 ELSE 1 END,cc.id DESC LIMIT 1) AS consent FROM supplier_contacts c WHERE c.id=?`).bind(config.phoneNumberId,args.id).first();
    return {record:record||null,sendAuthorized:false};
   }
