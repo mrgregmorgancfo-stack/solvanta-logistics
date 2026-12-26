@@ -60,6 +60,10 @@ export async function onRequest({request,env}) {
  }
  for(const s of v.statuses||[]){
  if(typeof s.id!=="string"||typeof s.status!=="string"||!s.timestamp)continue;
+ const correlation=s.biz_opaque_callback_data;
+ if(typeof correlation==="string"&&/^solvanta:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(correlation)&&typeof s.recipient_id==="string"&&/^[1-9]\d{1,14}$/.test(s.recipient_id)&&s.id.length<=512&&s.id&&["sent","delivered","read","failed"].includes(s.status)){
+ statements.push(db.prepare("UPDATE OR IGNORE whatsapp_dispatches SET provider_message_id=?,state='accepted',updated_at=CURRENT_TIMESTAMP WHERE id=? AND phone_number_id=? AND peer_id=? AND state IN ('pending','unknown') AND provider_message_id IS NULL AND NOT EXISTS(SELECT 1 FROM whatsapp_dispatch_cancellations WHERE dispatch_id=whatsapp_dispatches.id)").bind(s.id,correlation.slice(9),phone,s.recipient_id));
+ }
  const error=s.errors?.[0]?.code;const eid=await digest(JSON.stringify([phone,s.id,s.status,String(s.timestamp),error??null]));
  statements.push(db.prepare("INSERT OR IGNORE INTO message_status_events(id,phone_number_id,provider_message_id,status,provider_timestamp,error_code) VALUES(?,?,?,?,?,?)").bind(eid,phone,s.id,s.status,String(s.timestamp),error==null?null:String(error)));
  }
