@@ -26,6 +26,19 @@ This uses an in-memory SQLite database with synthetic records. For a full schema
 
 On 2026-12-26 both the minimal fixture and the schema-only reproduction of the 15 existing production objects passed. Tests compared all seven definitions against preview, preserved original objects and seeded rows, simulated failure after each statement, rejected replay, checked empty tables, foreign keys, constraints, history isolation, grant evidence, revocation priority, suppression and sending denial. The old supplier read path worked with populated new tables intact. This is a local SQL rehearsal. No live D1 write, traffic switch, remote recovery or production data validation was performed.
 
+## Remote D1 rehearsal on 2026-12-26
+
+Revision 5650068 passed on a newly created disposable D1 database using a schema-only baseline and synthetic data. No production queries, application deployment, live messages or traffic changes were part of this remote rehearsal.
+
+- Confirmed the target identity before writes. Verified 15 baseline definitions, a synthetic supplier and contact, no target objects, no foreign key violations and a clean quick check.
+- Forced a conflicting CREATE after each of the seven successive prefixes. All seven single-request D1 SQL batches rolled back to the baseline. The rehearsal used the D1 REST query endpoint with multiple statements in one request. The Worker binding executor shown below was not invoked.
+- Applied the full migration once. All 22 definitions matched the expected schema. All five new tables were empty. A repeat attempt failed safely.
+- Inserted one synthetic record per table. The correct channel returned one inbound message, another channel returned none, and eligibility showed suppression, do-not-contact and no grant.
+- Replayed the previous supplier query. The original result and all five new records were unchanged. Foreign keys and quick check passed.
+- Tested Time Travel separately on the disposable database. The pre-expansion bookmark restored the original 15 definitions and seeded records. Verified all seven added objects were absent. Deleted the disposable database and verified its removal.
+
+These results cover the database only. Use the same tested transaction path or rehearse the selected executor before a release. Repeat target-specific checks, recovery preparation and authorization at release time.
+
 ## Release gates for a separately approved change
 
 1. Verify the target account and database against the approved inventory. Never repoint the preview Worker. Rehearse the exact batch on a disposable D1 database with the current schema first. Freeze schema changes and relevant writers. Keep the new integration disabled and record the existing application version, routing, binding names and feature flags privately.
