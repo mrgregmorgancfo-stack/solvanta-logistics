@@ -1,0 +1,58 @@
+// Public Meta callback; authentication is independent of staff sessions.
+const enc = new TextEncoder();
+const reply = (body,status=200) => new Response(body,{status,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}});
+const hex = b => Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("");
+const digest = async s => hex(await crypto.subtle.digest("SHA-256",enc.encode(s)));
+async function equal(a,b) {
+ const x=await digest(a), y=await digest(b); let diff=0;
+ for(let i=0;i<x.length;i++) diff|=x.charCodeAt(i)^y.charCodeAt(i);
+ return diff===0;
+}
+export async function onRequest({request,env}) {
+ const url=new URL(request.url);
+ if(request.method==="GET"){
+  const token=env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
+  const challenge=url.searchParams.get("hub.challenge");
+  if(typeof token!=="string"||token.length<32) return reply("Unavailable",503);
+  if(url.searchParams.get("hub.mode")!=="subscribe"||!challenge||!await equal(url.searchParams.get("hub.verify_token")||"",token)) return reply("Forbidden",403);
+  return reply(challenge);
+ }
+ if(request.method!=="POST") return reply("Method not allowed",405);
+ if(!env.DB||!env.META_APP_SECRET||!env.WHATSAPP_PHONE_NUMBER_ID||!env.WHATSAPP_BUSINESS_ACCOUNT_ID) return reply("Unavailable",503);
+ const sig=request.headers.get("x-hub-signature-256")||"";
+ if(!/^sha256=[a-f0-9]{64}$/.test(sig)) return reply("Forbidden",403);
+ const reader=request.body?.getReader();
+ if(!reader) return reply("Bad request",400);
+ const chunks=[]; let size=0;
+ while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>1048576){await reader.cancel();return reply("Too large",413);}chunks.push(value);}
+ const raw=new Uint8Array(size);let offset=0;for(const c of chunks){raw.set(c,offset);offset+=c.length;}
+ const key=await crypto.subtle.importKey("raw",enc.encode(env.META_APP_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+ const signature=Uint8Array.from(sig.slice(7).match(/../g),x=>parseInt(x,16));
+ if(!await crypto.subtle.verify("HMAC",key,signature,raw)) return reply("Forbidden",403);
+ let payload;try{payload=JSON.parse(new TextDecoder().decode(raw));}catch{return reply("Bad request",400);}
+ if(payload?.object!=="whatsapp_business_account") return reply("Ignored");
+ try{
+ const statements=[];const db=env.DB;
+ for(const entry of payload.entry||[]){
+ if(String(entry.id)!==String(env.WHATSAPP_BUSINESS_ACCOUNT_ID))continue;
+ for(const change of entry.changes||[]){
+ const v=change.value;if(change.field!=="messages"||String(v?.metadata?.phone_number_id)!==String(env.WHATSAPP_PHONE_NUMBER_ID))continue;
+ const phone=String(v.metadata.phone_number_id);
+ for(const m of v.messages||[]){
+ if(typeof m.id!=="string"||typeof m.from!=="string"||!m.id||!m.from)continue;
+ const cid=await digest(JSON.stringify([phone,m.from]));
+ const mid=await digest(JSON.stringify([phone,m.id]));
+ statements.push(db.prepare("INSERT OR IGNORE INTO supplier_conversations(id,phone_number_id,peer_id) VALUES(?,?,?)").bind(cid,phone,m.from));
+ statements.push(db.prepare("INSERT OR IGNORE INTO supplier_messages(id,conversation_id,provider_message_id,direction,message_type,body,provider_timestamp) VALUES(?,?,?,'inbound',?,?,?)").bind(mid,cid,m.id,String(m.type||"unknown"),m.type==="text"&&typeof m.text?.body==="string"?m.text.body:null,String(m.timestamp||"")));
+ }
+ for(const s of v.statuses||[]){
+ if(typeof s.id!=="string"||typeof s.status!=="string"||!s.timestamp)continue;
+ const error=s.errors?.[0]?.code;const eid=await digest(JSON.stringify([phone,s.id,s.status,String(s.timestamp),error??null]));
+ statements.push(db.prepare("INSERT OR IGNORE INTO message_status_events(id,phone_number_id,provider_message_id,status,provider_timestamp,error_code) VALUES(?,?,?,?,?,?)").bind(eid,phone,s.id,s.status,String(s.timestamp),error==null?null:String(error)));
+ }
+ }}
+ if(statements.length>200)return reply("Batch too large",413);
+ if(statements.length){statements.push(db.prepare("INSERT OR IGNORE INTO webhook_events(id) VALUES(?)").bind(hex(await crypto.subtle.digest("SHA-256",raw))));await db.batch(statements);}
+ return reply("OK");
+ }catch{return reply("Temporary failure",503);}
+}
