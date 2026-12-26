@@ -71,3 +71,13 @@ test('signed French opt-out persists durable peer suppression in same batch',asy
  assert.match(batch[0].sql,/INSERT OR IGNORE INTO whatsapp_suppressions/);
  assert.deepEqual(batch[0].args,['123','12025550123','stop1']);
 });
+
+test('signed status correlates uncertain dispatch by opaque ID and recipient',async()=>{
+ let batch;const DB={prepare(sql){return {bind(...args){return {sql,args};}}},async batch(s){batch=s;}};
+ const id='12345678-1234-1234-1234-123456789012';
+ const payload={object:'whatsapp_business_account',entry:[{id:'456',changes:[{field:'messages',value:{metadata:{phone_number_id:'123'},statuses:[{id:'wamid.fixture',status:'delivered',timestamp:'1',recipient_id:'12025550123',biz_opaque_callback_data:'solvanta:'+id}]}}]}]};
+ assert.equal((await onRequest({request:post(payload),env:{...env,DB}})).status,200);
+ assert.equal(batch.length,3);
+ assert.match(batch[0].sql,/UPDATE OR IGNORE whatsapp_dispatches/);
+ assert.deepEqual(batch[0].args,['wamid.fixture',id,'123','12025550123']);
+});
