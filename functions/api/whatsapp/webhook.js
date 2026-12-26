@@ -13,12 +13,19 @@ export async function onRequest({request,env}) {
  if(request.method==="GET"){
   const token=env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
   const challenge=url.searchParams.get("hub.challenge");
-  if(typeof token!=="string"||token.length<32) return reply("Unavailable",503);
+  if(typeof token!=="string"||token.length<32) {
+   console.warn("whatsapp_webhook_config", {stage:"verification",reason:token==null?"missing":typeof token!=="string"?"invalid_type":"too_short"});
+   return reply("Unavailable",503);
+  }
   if(url.searchParams.get("hub.mode")!=="subscribe"||!challenge||!await equal(url.searchParams.get("hub.verify_token")||"",token)) return reply("Forbidden",403);
   return reply(challenge);
  }
  if(request.method!=="POST") return reply("Method not allowed",405);
- if(!env.DB||!env.META_APP_SECRET||!env.WHATSAPP_PHONE_NUMBER_ID||!env.WHATSAPP_BUSINESS_ACCOUNT_ID) return reply("Unavailable",503);
+ const missing=["DB","META_APP_SECRET","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_BUSINESS_ACCOUNT_ID"].filter(name=>!env[name]);
+ if(missing.length){
+  console.warn("whatsapp_webhook_config",{stage:"delivery",missing});
+  return reply("Unavailable",503);
+ }
  const sig=request.headers.get("x-hub-signature-256")||"";
  if(!/^sha256=[a-f0-9]{64}$/.test(sig)) return reply("Forbidden",403);
  const reader=request.body?.getReader();
