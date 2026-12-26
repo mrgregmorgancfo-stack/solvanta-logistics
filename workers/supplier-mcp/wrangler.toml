@@ -1,0 +1,13 @@
+name = "solvanta-supplier-mcp-preview"
+main = "index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+
+[vars]
+SUPPLIER_MCP_ENABLED = "false"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "solvanta-logistics-preview-db"
+database_id = "a598dd24-7ee5-44a9-a65a-fb9f304e0681"
