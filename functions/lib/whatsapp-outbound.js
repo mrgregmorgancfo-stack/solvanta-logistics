@@ -90,11 +90,11 @@ export async function outbound(request,env,user,path,transport=fetch){
   return fail("Contact authorization changed; dispatch not sent",403);
  }
  try{
- const res=await transport("https://graph.facebook.com/"+env.WHATSAPP_GRAPH_VERSION+"/"+phone+"/messages",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{"Authorization":"Bearer "+env.WHATSAPP_ACCESS_TOKEN,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to:peer,type:"text",text:{body:b.text}})});
+ const res=await transport("https://graph.facebook.com/"+env.WHATSAPP_GRAPH_VERSION+"/"+phone+"/messages",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{"Authorization":"Bearer "+env.WHATSAPP_ACCESS_TOKEN,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",biz_opaque_callback_data:"solvanta:"+b.dispatch_id,to:peer,type:"text",text:{body:b.text}})});
  const data=await res.json();
  const provider=data?.messages?.[0]?.id;
  if(!res.ok||typeof provider!=="string"||!provider||provider.length>512)throw Error("Provider response uncertain");
- await db.batch([stmt("INSERT INTO supplier_messages(id,conversation_id,provider_message_id,direction,message_type,body) VALUES(?,?,?,'outbound','text',?)",crypto.randomUUID(),conversation.id,provider,b.text),stmt("UPDATE whatsapp_dispatches SET state='accepted',provider_message_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",provider,b.dispatch_id)]);
+ await db.batch([stmt("INSERT INTO supplier_messages(id,conversation_id,provider_message_id,direction,message_type,body) VALUES(?,?,?,'outbound','text',?)",crypto.randomUUID(),conversation.id,provider,b.text),stmt("UPDATE whatsapp_dispatches SET state='accepted',provider_message_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND (provider_message_id IS NULL OR provider_message_id=?)",provider,b.dispatch_id,provider)]);
  return reply({ok:true,state:"accepted",dispatch_id:b.dispatch_id,provider_message_id:provider},201);
  }catch{await stmt("UPDATE whatsapp_dispatches SET state='unknown',updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='pending'",b.dispatch_id).run();return fail("Dispatch outcome uncertain; reconcile before retrying",502);}
  }catch{console.warn("whatsapp_outbound_operation_failed");return fail("Operation failed; check dispatch before retrying",503);}
