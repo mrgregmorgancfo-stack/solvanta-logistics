@@ -42,6 +42,11 @@ export async function outbound(request,env,user,path,transport=fetch){
  }
  if(path!=="whatsapp/send")return fail("Not found",404);
  if(env.WHATSAPP_OUTBOUND_ENABLED!=="true"||!env.WHATSAPP_ACCESS_TOKEN||!/^\d+$/.test(phone||"")||!/^v\d+\.\d+$/.test(env.WHATSAPP_GRAPH_VERSION||""))return fail("Outbound disabled or unconfigured",503);
+ const allowlist=env.WHATSAPP_OUTBOUND_ALLOWED_RECIPIENTS;
+ if(typeof allowlist!=="string"||!allowlist.trim()||allowlist.length>4096)return fail("Recipient allowlist unconfigured",503);
+ const allowed=allowlist.split(",").map(value=>value.trim());
+ if(allowed.some(value=>!/^\+[1-9]\d{1,14}$/.test(value)))return fail("Recipient allowlist unconfigured",503);
+ if(!allowed.includes(c.phone_e164))return fail("Recipient not authorized",403);
  if(b.approved!==true||!uuid.test(b.dispatch_id||"")||typeof b.text!=="string"||!b.text.trim()||b.text.length>4096)return fail("Approval, dispatch ID and text required");
  if(c.do_not_contact||!c.whatsapp)return fail("Contact blocked",403);
  const consent=await stmt("SELECT cc.state,a.peer_id FROM contact_consents cc LEFT JOIN whatsapp_consent_audit a ON a.id=cc.id WHERE cc.contact_id=? AND cc.channel='whatsapp' ORDER BY cc.recorded_at DESC,CASE cc.state WHEN 'revoked' THEN 0 ELSE 1 END,cc.id DESC LIMIT 1",c.id).first();
