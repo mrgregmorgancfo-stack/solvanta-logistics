@@ -2,6 +2,10 @@ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers
 const fail=(error,status=400)=>reply({ok:false,error},status);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,"0")).join("");
+// A signed inbound opt-out is a durable peer-level suppression, independent of contact registration.
+const optOutGuard=`NOT EXISTS(SELECT 1 FROM supplier_messages m JOIN supplier_conversations cv ON cv.id=m.conversation_id
+ WHERE cv.phone_number_id=? AND cv.peer_id=? AND m.direction='inbound' AND m.message_type='text'
+ AND lower(trim(m.body,char(9)||char(10)||char(13)||' ')) IN ('stop','unsubscribe','cancel','end','quit','stop all','stop messages','opt out','désabonner','désinscription','arrêt'))`;
 export async function outbound(request,env,user,path,transport=fetch){
  if(user?.role!=="admin")return fail("Administrator required",403);
  const url=new URL(request.url), method=request.method;
@@ -36,6 +40,7 @@ export async function outbound(request,env,user,path,transport=fetch){
  if(path==="whatsapp/consents"){
   if(!["granted","revoked"].includes(b.state)||typeof b.evidence!=="string"||!b.evidence.trim()||b.evidence.length>2000)return fail("Consent evidence required");
   if(b.state==="granted"&&(c.do_not_contact||!c.whatsapp))return fail("Contact blocked",403);
+  if(b.state==="granted"&&(!/^\d+$/.test(phone||"")||!await stmt("SELECT 1 AS permitted WHERE "+optOutGuard,phone,peer).first()))return fail("Recipient opted out or configuration unavailable",403);
   const id=crypto.randomUUID();
   await db.batch([stmt("INSERT INTO contact_consents(id,contact_id,channel,state,evidence) VALUES(?,?,'whatsapp',?,?)",id,c.id,b.state,b.evidence),stmt("INSERT INTO whatsapp_consent_audit(id,actor_id,contact_id,peer_id,state) VALUES(?,?,?,?,?)",id,user.id,c.id,peer,b.state)]);
   return reply({ok:true,id},201);
@@ -56,8 +61,8 @@ export async function outbound(request,env,user,path,transport=fetch){
  if(!conversation)return fail("Service window closed",403);
  const hash=await digest(b.text);
  const authorizationGuard=`EXISTS(SELECT 1 FROM supplier_contacts sc WHERE sc.id=? AND sc.phone_e164=? AND sc.whatsapp=1 AND sc.do_not_contact=0)
- AND EXISTS(SELECT 1 FROM contact_consents cc JOIN whatsapp_consent_audit a ON a.id=cc.id WHERE cc.id=(SELECT latest.id FROM contact_consents latest WHERE latest.contact_id=? AND latest.channel='whatsapp' ORDER BY latest.recorded_at DESC,CASE latest.state WHEN 'revoked' THEN 0 ELSE 1 END,latest.id DESC LIMIT 1) AND cc.state='granted' AND a.state='granted' AND a.contact_id=cc.contact_id AND a.peer_id=?)`;
- const authorizationArgs=[c.id,c.phone_e164,c.id,peer];
+ AND EXISTS(SELECT 1 FROM contact_consents cc JOIN whatsapp_consent_audit a ON a.id=cc.id WHERE cc.id=(SELECT latest.id FROM contact_consents latest WHERE latest.contact_id=? AND latest.channel='whatsapp' ORDER BY latest.recorded_at DESC,CASE latest.state WHEN 'revoked' THEN 0 ELSE 1 END,latest.id DESC LIMIT 1) AND cc.state='granted' AND a.state='granted' AND a.contact_id=cc.contact_id AND a.peer_id=?) AND ${optOutGuard}`;
+ const authorizationArgs=[c.id,c.phone_e164,c.id,peer,phone,peer];
  const authorized=()=>stmt("SELECT 1 AS authorized WHERE "+authorizationGuard,...authorizationArgs).first();
  // Reserve and enforce all rolling limits in one atomic SQLite write.
  const reserved=await stmt(`INSERT OR IGNORE INTO whatsapp_dispatches(id,actor_id,contact_id,phone_number_id,peer_id,body_hash,state)
