@@ -22,7 +22,14 @@ export async function outbound(request,env,user,path,transport=fetch){
   const queries={
    "whatsapp/conversations":["SELECT * FROM supplier_conversations WHERE phone_number_id=? AND peer_id=? LIMIT 1",phone,peer],
    "whatsapp/messages":["SELECT m.* FROM supplier_messages m JOIN supplier_conversations c ON c.id=m.conversation_id WHERE c.phone_number_id=? AND c.peer_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT 100",phone,peer],
-   "whatsapp/dispatches":["SELECT * FROM whatsapp_dispatches WHERE phone_number_id=? AND contact_id=? ORDER BY created_at DESC LIMIT 100",phone,contact]
+   "whatsapp/dispatches":[`SELECT d.*, CASE
+ WHEN EXISTS(SELECT 1 FROM message_status_events s WHERE s.phone_number_id=d.phone_number_id AND s.provider_message_id=d.provider_message_id AND s.status='read') THEN 'read'
+ WHEN EXISTS(SELECT 1 FROM message_status_events s WHERE s.phone_number_id=d.phone_number_id AND s.provider_message_id=d.provider_message_id AND s.status='delivered') THEN 'delivered'
+ WHEN EXISTS(SELECT 1 FROM message_status_events s WHERE s.phone_number_id=d.phone_number_id AND s.provider_message_id=d.provider_message_id AND s.status='failed') THEN 'failed'
+ WHEN EXISTS(SELECT 1 FROM message_status_events s WHERE s.phone_number_id=d.phone_number_id AND s.provider_message_id=d.provider_message_id AND s.status='sent') THEN 'sent'
+ WHEN d.state='pending' AND d.created_at<datetime('now','-2 minutes') THEN 'unknown'
+ ELSE d.state END AS delivery_state
+ FROM whatsapp_dispatches d WHERE d.phone_number_id=? AND d.contact_id=? AND d.peer_id=? ORDER BY d.created_at DESC,d.id DESC LIMIT 100`,phone,contact,peer]
   };
   if(!Object.hasOwn(queries,path))return fail("Not found",404);
   return reply({records:(await stmt(...queries[path]).all()).results||[]});
