@@ -1,5 +1,6 @@
 // Public Meta callback; authentication is independent of staff sessions.
 const enc = new TextEncoder();
+const diagnostic = event => console.info("whatsapp_webhook_processing",{event});
 const reply = (body,status=200) => new Response(body,{status,headers:{"Cache-Control":"no-store","Content-Type":"text/plain; charset=utf-8"}});
 const hex = b => Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("");
 const digest = async s => hex(await crypto.subtle.digest("SHA-256",enc.encode(s)));
@@ -27,7 +28,7 @@ export async function onRequest({request,env}) {
   return reply("Unavailable",503);
  }
  const sig=request.headers.get("x-hub-signature-256")||"";
- if(!/^sha256=[a-f0-9]{64}$/.test(sig)) return reply("Forbidden",403);
+ if(!/^sha256=[a-f0-9]{64}$/.test(sig)){diagnostic("signature_rejected");return reply("Forbidden",403);}
  const reader=request.body?.getReader();
  if(!reader) return reply("Bad request",400);
  const chunks=[]; let size=0;
@@ -35,15 +36,17 @@ export async function onRequest({request,env}) {
  const raw=new Uint8Array(size);let offset=0;for(const c of chunks){raw.set(c,offset);offset+=c.length;}
  const key=await crypto.subtle.importKey("raw",enc.encode(env.META_APP_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
  const signature=Uint8Array.from(sig.slice(7).match(/../g),x=>parseInt(x,16));
- if(!await crypto.subtle.verify("HMAC",key,signature,raw)) return reply("Forbidden",403);
+ if(!await crypto.subtle.verify("HMAC",key,signature,raw)){diagnostic("signature_rejected");return reply("Forbidden",403);}
+ diagnostic("signature_verified");
  let payload;try{payload=JSON.parse(new TextDecoder().decode(raw));}catch{return reply("Bad request",400);}
- if(payload?.object!=="whatsapp_business_account") return reply("Ignored");
+ if(payload?.object!=="whatsapp_business_account"){diagnostic("unsupported_event");return reply("Ignored");}
  try{
- const statements=[];const db=env.DB;
+ const statements=[];const db=env.DB;const ignored=new Set();
  for(const entry of payload.entry||[]){
- if(String(entry.id)!==String(env.WHATSAPP_BUSINESS_ACCOUNT_ID))continue;
+ if(String(entry.id)!==String(env.WHATSAPP_BUSINESS_ACCOUNT_ID)){ignored.add("account_mismatch");continue;}
  for(const change of entry.changes||[]){
- const v=change.value;if(change.field!=="messages"||String(v?.metadata?.phone_number_id)!==String(env.WHATSAPP_PHONE_NUMBER_ID))continue;
+ const v=change.value;if(change.field!=="messages"){ignored.add("unsupported_event");continue;}
+ if(String(v?.metadata?.phone_number_id)!==String(env.WHATSAPP_PHONE_NUMBER_ID)){ignored.add("phone_mismatch");continue;}
  const phone=String(v.metadata.phone_number_id);
  for(const m of v.messages||[]){
  if(typeof m.id!=="string"||typeof m.from!=="string"||!m.id||!m.from)continue;
@@ -58,8 +61,9 @@ export async function onRequest({request,env}) {
  statements.push(db.prepare("INSERT OR IGNORE INTO message_status_events(id,phone_number_id,provider_message_id,status,provider_timestamp,error_code) VALUES(?,?,?,?,?,?)").bind(eid,phone,s.id,s.status,String(s.timestamp),error==null?null:String(error)));
  }
  }}
- if(statements.length>200)return reply("Batch too large",413);
- if(statements.length){statements.push(db.prepare("INSERT OR IGNORE INTO webhook_events(id) VALUES(?)").bind(hex(await crypto.subtle.digest("SHA-256",raw))));await db.batch(statements);}
+ for(const event of ignored)diagnostic(event);
+ if(statements.length>200){diagnostic("batch_too_large");return reply("Batch too large",413);}
+ if(statements.length){statements.push(db.prepare("INSERT OR IGNORE INTO webhook_events(id) VALUES(?)").bind(hex(await crypto.subtle.digest("SHA-256",raw))));await db.batch(statements);diagnostic("persistence_success");}else diagnostic("no_valid_records");
  return reply("OK");
- }catch{return reply("Temporary failure",503);}
+ }catch{diagnostic("persistence_failed");return reply("Temporary failure",503);}
 }
