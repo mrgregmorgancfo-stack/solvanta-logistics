@@ -595,6 +595,12 @@ export async function onRequest(context) {
   const user = auth.user;
 
 
+  // Load outbound module only for authenticated WhatsApp management routes.
+  if (/^whatsapp\/(consents|conversations|messages|send|dispatches)$/.test(path)) {
+    const { outbound } = await import("../lib/whatsapp-outbound.js");
+    return outbound(request, env, user, path);
+  }
+
   // SUPPLIER MANAGEMENT (administrator only)
   if (/^(suppliers|contacts|supplier-directory)(\/|$)/.test(path)) {
     if (user.role !== "admin") return fail("Administrator access required.", 403);
