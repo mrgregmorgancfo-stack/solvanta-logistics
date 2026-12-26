@@ -32,3 +32,33 @@ test('configured endpoint rejects missing challenge without logging configuratio
  try{const response=await onRequest({request:new Request(base),env});assert.equal(response.status,403);assert.equal(await response.text(),'Forbidden');assert.equal(logs.length,0);}
  finally{console.warn=original;}
 });
+
+test('processing diagnostics preserve filtering and redact payloads',async()=>{
+ const logs=[];const original=console.info;console.info=(...args)=>logs.push(args);
+ const payload=(account='456',phone='123',field='messages',messages=[{id:'private-message',from:'15550123',type:'text',text:{body:'private-body'}}])=>({object:'whatsapp_business_account',entry:[{id:account,changes:[{field,value:{metadata:{phone_number_id:phone},messages}}]}]});
+ let writes=0;const DB={prepare(){return {bind(){return {};}}},async batch(){writes++;}};
+ const cases=[
+  [post(payload(),'wrong'),403,['signature_rejected']],
+  [post(payload('wrong')),200,['signature_verified','account_mismatch','no_valid_records']],
+  [post(payload('456','wrong')),200,['signature_verified','phone_mismatch','no_valid_records']],
+  [post(payload('456','123','other')),200,['signature_verified','unsupported_event','no_valid_records']],
+  [post({object:'other'}),200,['signature_verified','unsupported_event']],
+  [post(payload('456','123','messages',[])),200,['signature_verified','no_valid_records']],
+  [post(payload('456','123','messages',Array.from({length:101},(_,i)=>({id:String(i),from:'15550123'})))),413,['signature_verified','batch_too_large']]
+ ];
+ try{
+  for(const [request,status,events] of cases){
+   const response=await onRequest({request,env:{...env,DB}});
+   assert.equal(response.status,status);
+   assert.deepEqual(logs.splice(0),events.map(event=>['whatsapp_webhook_processing',{event}]));
+  }
+  assert.equal(writes,0);
+  assert.equal((await onRequest({request:post(payload()),env:{...env,DB}})).status,200);
+  assert.equal(writes,1);
+  assert.deepEqual(logs.splice(0),['signature_verified','persistence_success'].map(event=>['whatsapp_webhook_processing',{event}]));
+  const failingDB={...DB,async batch(){throw Error('private database error');}};
+  const response=await onRequest({request:post(payload()),env:{...env,DB:failingDB}});
+  assert.equal(response.status,503);assert.equal(await response.text(),'Temporary failure');
+  assert.deepEqual(logs.splice(0),['signature_verified','persistence_failed'].map(event=>['whatsapp_webhook_processing',{event}]));
+ }finally{console.info=original;}
+});
