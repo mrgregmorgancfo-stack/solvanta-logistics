@@ -595,6 +595,12 @@ export async function onRequest(context) {
   const user = auth.user;
 
 
+  // Internal MCP testing via the existing verified staff session.
+  if (path === "supplier-mcp") {
+    const { supplierMcpHttp } = await import("../lib/supplier-mcp-http.js");
+    return supplierMcpHttp(request, env, user);
+  }
+
   // Load outbound module only for authenticated WhatsApp management routes.
   if (/^whatsapp\/(consents|conversations|messages|send|dispatches)$/.test(path)) {
     const { outbound } = await import("../lib/whatsapp-outbound.js");
