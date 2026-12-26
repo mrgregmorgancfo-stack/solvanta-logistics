@@ -62,3 +62,12 @@ test('processing diagnostics preserve filtering and redact payloads',async()=>{
   assert.deepEqual(logs.splice(0),['signature_verified','persistence_failed'].map(event=>['whatsapp_webhook_processing',{event}]));
  }finally{console.info=original;}
 });
+
+test('signed French opt-out persists durable peer suppression in same batch',async()=>{
+ let batch;const DB={prepare(sql){return {bind(...args){return {sql,args};}}},async batch(s){batch=s;}};
+ const payload={object:'whatsapp_business_account',entry:[{id:'456',changes:[{field:'messages',value:{metadata:{phone_number_id:'123'},messages:[{id:'stop1',from:'12025550123',type:'text',text:{body:' DÉSABONNER '},timestamp:'1'}]}}]}]};
+ assert.equal((await onRequest({request:post(payload),env:{...env,DB}})).status,200);
+ assert.equal(batch.length,4);
+ assert.match(batch[0].sql,/INSERT OR IGNORE INTO whatsapp_suppressions/);
+ assert.deepEqual(batch[0].args,['123','12025550123','stop1']);
+});
