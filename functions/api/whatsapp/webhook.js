@@ -42,6 +42,12 @@ export async function onRequest({request,env}) {
  if(payload?.object!=="whatsapp_business_account"){diagnostic("unsupported_event");return reply("Ignored");}
  try{
  const statements=[];const db=env.DB;const ignored=new Set();
+ // Preview must never ingest unrelated customer messages. Fail closed if no valid allowlist.
+ const preview=url.hostname.endsWith(".solvanta-logistics.pages.dev");
+ const rawAllowed=env.WHATSAPP_INBOUND_ALLOWED_RECIPIENTS;
+ const allowed=typeof rawAllowed==="string"&&rawAllowed.length<=4096?rawAllowed.split(",").map(x=>x.trim()):[];
+ const validAllowed=allowed.length>0&&allowed.every(x=>/^\+[1-9]\d{1,14}$/.test(x));
+ const permitted=peer=>!preview||(validAllowed&&allowed.includes("+"+peer));
  for(const entry of payload.entry||[]){
  if(String(entry.id)!==String(env.WHATSAPP_BUSINESS_ACCOUNT_ID)){ignored.add("account_mismatch");continue;}
  for(const change of entry.changes||[]){
@@ -50,6 +56,7 @@ export async function onRequest({request,env}) {
  const phone=String(v.metadata.phone_number_id);
  for(const m of v.messages||[]){
  if(typeof m.id!=="string"||typeof m.from!=="string"||!m.id||!m.from)continue;
+ if(!permitted(m.from)){ignored.add("preview_peer_filtered");continue;}
  if(m.type==="text"&&typeof m.text?.body==="string"&&/^[1-9]\d{1,14}$/.test(m.from)&&["stop","unsubscribe","cancel","end","quit","stop all","stop messages","opt out","désabonner","désinscription","arrêt"].includes(m.text.body.normalize("NFC").trim().toLowerCase())){
  statements.push(db.prepare("INSERT OR IGNORE INTO whatsapp_suppressions(phone_number_id,peer_id,source_message_id) VALUES(?,?,?)").bind(phone,m.from,m.id));
  }
@@ -60,6 +67,7 @@ export async function onRequest({request,env}) {
  }
  for(const s of v.statuses||[]){
  if(typeof s.id!=="string"||typeof s.status!=="string"||!s.timestamp)continue;
+ if(!permitted(s.recipient_id)){ignored.add("preview_peer_filtered");continue;}
  const correlation=s.biz_opaque_callback_data;
  if(typeof correlation==="string"&&/^solvanta:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(correlation)&&typeof s.recipient_id==="string"&&/^[1-9]\d{1,14}$/.test(s.recipient_id)&&s.id.length<=512&&s.id&&["sent","delivered","read","failed"].includes(s.status)){
  statements.push(db.prepare("UPDATE OR IGNORE whatsapp_dispatches SET provider_message_id=?,state='accepted',updated_at=CURRENT_TIMESTAMP WHERE id=? AND phone_number_id=? AND peer_id=? AND state IN ('pending','unknown') AND provider_message_id IS NULL AND NOT EXISTS(SELECT 1 FROM whatsapp_dispatch_cancellations WHERE dispatch_id=whatsapp_dispatches.id)").bind(s.id,correlation.slice(9),phone,s.recipient_id));
