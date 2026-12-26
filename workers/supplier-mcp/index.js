@@ -3,7 +3,7 @@ import {supplierMcpHttp} from '../../functions/lib/supplier-mcp-http.js';
 const host="mcp.solvantalogistics.com";
 export default {async fetch(request,env){
  const url=new URL(request.url);
- const deny=status=>new Response(null,{status,headers:{"Cache-Control":"no-store"}});
+ const deny=status=>new Response(null,{status,headers:{"Cache-Control":"no-store",...(status===401?{"WWW-Authenticate":'Bearer resource_metadata="https://mcp.solvantalogistics.com/.well-known/oauth-protected-resource"'}:{})}});
  if(url.protocol!=="https:"||url.hostname!==host||url.pathname!=="/mcp"||env.SUPPLIER_MCP_ENABLED!=="true")return deny(404);
  const user=await verifyAccess(request,env.DB);
  if(!user)return deny(401);
