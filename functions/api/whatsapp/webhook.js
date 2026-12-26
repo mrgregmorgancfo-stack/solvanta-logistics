@@ -50,6 +50,9 @@ export async function onRequest({request,env}) {
  const phone=String(v.metadata.phone_number_id);
  for(const m of v.messages||[]){
  if(typeof m.id!=="string"||typeof m.from!=="string"||!m.id||!m.from)continue;
+ if(m.type==="text"&&typeof m.text?.body==="string"&&/^[1-9]\d{1,14}$/.test(m.from)&&["stop","unsubscribe","cancel","end","quit","stop all","stop messages","opt out","désabonner","désinscription","arrêt"].includes(m.text.body.normalize("NFC").trim().toLowerCase())){
+ statements.push(db.prepare("INSERT OR IGNORE INTO whatsapp_suppressions(phone_number_id,peer_id,source_message_id) VALUES(?,?,?)").bind(phone,m.from,m.id));
+ }
  const cid=await digest(JSON.stringify([phone,m.from]));
  const mid=await digest(JSON.stringify([phone,m.id]));
  statements.push(db.prepare("INSERT OR IGNORE INTO supplier_conversations(id,phone_number_id,peer_id) VALUES(?,?,?)").bind(cid,phone,m.from));
