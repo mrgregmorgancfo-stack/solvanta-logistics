@@ -20,7 +20,7 @@ export async function callSupplierTool(db,user,name,args,config={}){
   if(Object.keys(args).length!==1||typeof args.id!=="string"||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(args.id))throw Error("Invalid supplier ID");
   if(name==="whatsapp_history"){
    if(!/^\d+$/.test(config.phoneNumberId||""))throw Error("WhatsApp configuration unavailable");
-   const result=await db.prepare("SELECT m.id,m.direction,m.message_type,m.created_at FROM supplier_messages m JOIN supplier_conversations v ON v.id=m.conversation_id JOIN supplier_contacts c ON v.peer_id=substr(c.phone_e164,2) WHERE c.id=? AND v.phone_number_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT 25").bind(args.id,config.phoneNumberId).all();
+   const result=await db.prepare("SELECT m.id,m.direction,m.message_type,m.created_at FROM supplier_messages m JOIN supplier_conversations v ON v.id=m.conversation_id JOIN supplier_contacts c ON c.phone_e164='+'||v.peer_id WHERE (v.contact_id=c.id OR (v.contact_id IS NULL AND NOT EXISTS(SELECT 1 FROM supplier_contacts other WHERE other.phone_e164=c.phone_e164 AND other.id<>c.id))) AND c.id=? AND v.phone_number_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT 25").bind(args.id,config.phoneNumberId).all();
    return {records:result.results||[]};
   }
   if(name==="whatsapp_eligibility"){

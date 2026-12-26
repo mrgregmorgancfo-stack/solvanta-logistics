@@ -3,21 +3,23 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
 Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});
-const {verifyAccess}=await import('data:text/javascript;base64,'+Buffer.from(await readFile(new URL('../workers/supplier-mcp/access-auth.js',import.meta.url))).toString('base64'));
+const {verifyAccess:checkAccess}=await import('data:text/javascript;base64,'+Buffer.from(await readFile(new URL('../workers/supplier-mcp/access-auth.js',import.meta.url))).toString('base64'));
 const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const jwk={...await crypto.subtle.exportKey('jwk',pair.publicKey),kid:'test'};
 const now=1800000000;
-const claims={iss:'https://sparkling-frog-59b8.cloudflareaccess.com',aud:['a6d5baf08c7ad1fc4d0057ca7bf0cd8a4a5008f9e3974242411e59f7e4d317df'],exp:now+60,iat:now,sub:'subject',email:'info@solvantalogistics.com'};
+const claims={iss:'https://fixture.cloudflareaccess.com',aud:['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],exp:now+60,iat:now,sub:'subject',email:'admin@example.test'};
 const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 async function req(overrides={},tamper=false){const body=enc({alg:'RS256',kid:'test'})+'.'+enc({...claims,...overrides});const sig=Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',pair.privateKey,new TextEncoder().encode(body))).toString('base64url');return new Request('https://mcp.solvantalogistics.com/mcp',{headers:{'Cf-Access-Jwt-Assertion':body+'.'+(tamper?'AAAA':sig)}})}
 const transport=async()=>Response.json({keys:[jwk]});
+const config={MCP_ACCESS_ISSUER:claims.iss,MCP_ACCESS_AUDIENCE:claims.aud[0],MCP_ADMIN_EMAIL:claims.email};
+const verifyAccess=(request,db,transport,now,log)=>checkAccess(request,db,transport,now,log,config);
 const db={prepare:()=>({bind:()=>({first:async()=>({id:'admin',role:'admin'})})})};
 test('signed administrator assertion accepted',async()=>assert.equal((await verifyAccess(await req(),db,transport,now)).id,'admin'));
 test('invalid assertions fail closed',async()=>{for(const o of [{exp:now},{aud:['other']},{iss:'https://other.example'},{email:'other@example.com'},{nbf:now+1},{iat:now+60}])assert.equal(await verifyAccess(await req(o),db,transport,now),null);assert.equal(await verifyAccess(await req({},true),db,transport,now),null);assert.equal(await verifyAccess(new Request('https://mcp.solvantalogistics.com'),db,transport,now),null)});
 test('disabled administrator or key fetch failure denied',async()=>{assert.equal(await verifyAccess(await req(),{prepare:()=>({bind:()=>({first:async()=>null})})},transport,now),null);assert.equal(await verifyAccess(await req(),db,async()=>{throw Error()},now),null)});
 
 test('exact string audience and case-insensitive administrator email accepted',async()=>{
- assert.equal((await verifyAccess(await req({aud:claims.aud[0],email:"INFO@SOLVANTALOGISTICS.COM"}),db,transport,now)).id,'admin');
+ assert.equal((await verifyAccess(await req({aud:claims.aud[0],email:"ADMIN@EXAMPLE.TEST"}),db,transport,now)).id,'admin');
 });
 test('opaque bearer is never accepted in place of a signed Access assertion',async()=>{
  const events=[];
@@ -72,7 +74,7 @@ test('preview Worker handles exact resource authentication, initialization and r
  try{
   const liveNow=Math.floor(Date.now()/1000);
   const assertion=(await req({iat:liveNow,exp:liveNow+60})).headers.get('Cf-Access-Jwt-Assertion');
-  const env={DB:db,SUPPLIER_MCP_ENABLED:'true'};
+  const env={...config,DB:db,SUPPLIER_MCP_ENABLED:'true'};
   const make=(message,headers={},path='/mcp',host='mcp.solvantalogistics.com')=>new Request('https://'+host+path,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(message)});
   const list={jsonrpc:'2.0',id:1,method:'tools/list'};
   const denial=await worker.fetch(make(list,{Authorization:'Bearer not-an-access-assertion'}),env);
@@ -100,4 +102,47 @@ test('preview Worker handles exact resource authentication, initialization and r
   assert(!JSON.stringify(logs).includes(assertion));
   assert(!JSON.stringify(logs).includes('opaque-token'));
  }finally{globalThis.fetch=realFetch;console.info=realInfo;}
+});
+
+test('missing configuration rejects requests before key retrieval',async()=>{
+ assert.equal(await checkAccess(await req(),db,transport,now),null);
+});
+test('key endpoint rejects redirects and sanitizes transport errors',async()=>{
+ for(const [fetchKeys,reason] of [
+  [async(url,opts)=>{assert.equal(opts.redirect,'error');return new Response(null,{status:302})},'jwks_http_302'],
+  [async()=>{throw new TypeError('private')},'jwks_transport_error'],
+  [async()=>Response.json({}),'jwks_invalid_format'],
+  [async()=>new Response('invalid'),'jwks_invalid_json']
+ ]){
+  const events=[];
+  assert.equal(await verifyAccess(await req(),db,fetchKeys,now,e=>events.push(e)),null);
+  assert.equal(events[0].reason,reason);
+ }
+});
+
+test('history isolates channels, ambiguous numbers and conflicting contact links',async()=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const sqlite=new DatabaseSync(':memory:');
+ const code=await readFile(new URL('../functions/lib/supplier-mcp-tools.js',import.meta.url));
+ const {callSupplierTool}=await import('data:text/javascript;base64,'+code.toString('base64'));
+ const a='00000000-0000-4000-8000-000000000001', b='00000000-0000-4000-8000-000000000002';
+ sqlite.exec(`CREATE TABLE supplier_contacts(id,phone_e164);
+ CREATE TABLE supplier_conversations(id,peer_id,phone_number_id,contact_id);
+ CREATE TABLE supplier_messages(id,conversation_id,direction,message_type,created_at);
+ INSERT INTO supplier_conversations VALUES(1,'15550100001','42',NULL);
+ INSERT INTO supplier_messages VALUES(1,1,'inbound','text','2026-01-01');`);
+ const insert=sqlite.prepare("INSERT INTO supplier_contacts VALUES(?,'+15550100001')");
+ const adapter={prepare:sql=>({bind:(...args)=>({all:async()=>({results:sqlite.prepare(sql).all(...args)})})})};
+ const count=async(id,phoneNumberId='42')=>(await callSupplierTool(adapter,{role:'admin'},'whatsapp_history',{id},{phoneNumberId})).records.length;
+ insert.run(a);
+ assert.equal(await count(a),1);
+ assert.equal(await count(a,'43'),0);
+ insert.run(b);
+ assert.equal(await count(a),0);
+ sqlite.prepare('UPDATE supplier_conversations SET contact_id=?').run(b);
+ assert.equal(await count(a),0);
+ assert.equal(await count(b),1);
+ sqlite.exec("UPDATE supplier_contacts SET phone_e164='+15550100002'");
+ assert.equal(await count(b),0);
+ sqlite.close();
 });

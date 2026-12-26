@@ -1,6 +1,8 @@
 name = "solvanta-supplier-mcp-preview"
 main = "index.js"
 compatibility_date = "2026-12-01"
+compatibility_flags = ["fetch_redirect_error"]
+keep_vars = true
 workers_dev = false
 preview_urls = false
 
@@ -10,7 +12,7 @@ custom_domain = true
 
 [vars]
 SUPPLIER_MCP_ENABLED = "false"
-WHATSAPP_PHONE_NUMBER_ID = "1269125489627089"
+# Configure the channel ID and Access settings in Cloudflare, outside Git.
 
 [[d1_databases]]
 binding = "DB"
