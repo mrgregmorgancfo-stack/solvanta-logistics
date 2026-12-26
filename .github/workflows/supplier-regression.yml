@@ -1,0 +1,36 @@
+name: Supplier regression
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/supplier-management]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check admin.js
+      - run: node --test tests/supplier-api.test.mjs
+      - name: Validate fresh SQLite schema
+        run: |
+          python - <<'PY'
+          import sqlite3
+          db = sqlite3.connect(':memory:')
+          db.execute('PRAGMA foreign_keys=ON')
+          db.executescript(open('schema.sql').read())
+          db.executescript(open('schema.sql').read())
+          db.execute("INSERT INTO suppliers(company_name) VALUES ('Test')")
+          sid = db.execute('SELECT id FROM suppliers').fetchone()[0]
+          db.execute("INSERT INTO supplier_contacts(supplier_id,phone_e164,whatsapp) VALUES (?, '+12025550123',1)", (sid,))
+          assert db.execute('SELECT whatsapp_url FROM supplier_directory').fetchone()[0] == 'https://wa.me/12025550123'
+          db.execute('UPDATE supplier_contacts SET do_not_contact=1')
+          assert db.execute('SELECT whatsapp_url FROM supplier_directory').fetchone()[0] is None
+          db.execute('DELETE FROM suppliers WHERE id=?',(sid,))
+          assert db.execute('SELECT COUNT(*) FROM supplier_contacts').fetchone()[0] == 0
+          assert not db.execute('PRAGMA foreign_key_check').fetchall()
+          PY

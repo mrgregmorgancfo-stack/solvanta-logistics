@@ -99,11 +99,14 @@ async function checkSession() {
 }
 
 function showLogin() {
+  clearSupplierState();
+  selectTab("shipmentsTab");
   $("loginPanel").classList.remove("hidden");
   $("dashboard").classList.add("hidden");
 }
 
 function showDashboard() {
+  $("suppliersTabButton").classList.toggle("hidden", currentUser.role !== "admin");
   $("loginPanel").classList.add("hidden");
   $("dashboard").classList.remove("hidden");
 
@@ -119,11 +122,13 @@ function showDashboard() {
 }
 
 function selectTab(tabId) {
+  if (tabId === "suppliersTab" && currentUser?.role !== "admin") return;
+  if (tabId === "suppliersTab") loadSuppliers();
   const tabs = [
     "shipmentsTab",
     "createTab",
     "invoiceTab",
-    "staffTab"
+    "staffTab", "suppliersTab"
   ];
 
   for (const id of tabs) {
@@ -684,5 +689,83 @@ $("invoiceDate").value =
   `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
 addInvoiceItem("International shipment coordination", "1", "");
+
+
+let supplierPage=1, contactPage=1, supplierTimer;
+let supplierCache = [], contactCache = [], supplierId = null, contactId = null, selectedSupplier = null, supplierEpoch = 0, contactEpoch = 0;
+const supplierError = e => showMessage($("supplierMessage"),e.message,"error");
+const supplierPath = id => "suppliers/"+encodeURIComponent(id);
+function clearSupplierState(){
+  supplierEpoch++; contactEpoch++; clearTimeout(supplierTimer); supplierPage=1; contactPage=1;
+  supplierCache=[]; contactCache=[]; supplierId=null; contactId=null; selectedSupplier=null;
+  $("supplierRows").replaceChildren(); $("supplierContactRows").replaceChildren();
+  $("supplierForm").reset(); $("supplierContactForm").reset();
+  $("supplierContactPanel").classList.add("hidden"); clearMessage($("supplierMessage"));
+}
+function formValues(form){
+  return Object.fromEntries([...form.elements].filter(e=>e.name).map(e=>[e.name,e.type==="checkbox"?e.checked:e.value.trim()]));
+}
+function populateForm(form,row){
+  for(const e of form.elements) if(e.name){
+    if(e.type==="checkbox") e.checked=Number(row[e.name])===1;
+    else e.value=row[e.name]??"";
+  }
+}
+function renderSuppliers(){
+  const rows=supplierCache;
+  $("supplierRows").innerHTML=rows.map(s=>'<tr><td>'+escapeHtml(s.company_name)+'</td><td>'+escapeHtml(s.country)+'</td><td>'+escapeHtml(s.product_category)+'</td><td>'+escapeHtml(s.procurement_status)+'</td><td><button type="button" class="small-btn" data-supplier-edit="'+escapeHtml(s.id)+'">Edit / contacts</button> <button type="button" class="danger small-btn" data-supplier-delete="'+escapeHtml(s.id)+'">Delete</button></td></tr>').join("")||'<tr><td colspan="5">No matching suppliers.</td></tr>';
+}
+async function loadSuppliers(){
+  const epoch=++supplierEpoch;
+  try{const data=await api("suppliers?"+new URLSearchParams({page:supplierPage,limit:50,q:$("supplierSearch").value,status:$("supplierFilter").value}));if(epoch!==supplierEpoch||currentUser?.role!=="admin")return;if(supplierPage>1 && !data.suppliers.length){supplierPage--;return loadSuppliers();}supplierCache=data.suppliers||[];renderSuppliers();pageInfo("supplier",supplierPage,data.total);}catch(e){if(epoch===supplierEpoch)supplierError(e);}
+}
+function resetContact(){contactId=null;$("supplierContactForm").reset();$("supplierContactForm").elements.verification_status.value="unverified";}
+async function loadSupplierContacts(){
+  const id=selectedSupplier, epoch=++contactEpoch;
+  if(!id)return;
+  try{
+    const data=await api(supplierPath(id)+"/contacts?page="+contactPage+"&limit=50");
+    if(epoch!==contactEpoch||selectedSupplier!==id||currentUser?.role!=="admin")return;
+    if(contactPage>1 && !data.contacts.length){contactPage--;return loadSupplierContacts();}contactCache=data.contacts||[];pageInfo("contact",contactPage,data.total);
+    $("supplierContactRows").innerHTML=contactCache.map(c=>{
+      const wa=Number(c.whatsapp)===1&&!Number(c.do_not_contact)&&/^\+[1-9][0-9]{1,14}$/.test(c.phone_e164)?' <a target="_blank" rel="noopener noreferrer" href="https://wa.me/'+c.phone_e164.slice(1)+'">WhatsApp</a>':"";
+      return '<tr><td>'+escapeHtml(c.contact_name)+'<br>'+escapeHtml(c.job_title)+'</td><td>'+escapeHtml(c.phone_e164)+'<br>'+escapeHtml(c.email)+wa+'</td><td>'+escapeHtml(c.verification_status)+(Number(c.do_not_contact)?'<br>Do not contact':'')+'</td><td><button type="button" class="small-btn" data-contact-edit="'+escapeHtml(c.id)+'">Edit</button> <button type="button" class="danger small-btn" data-contact-delete="'+escapeHtml(c.id)+'">Delete</button></td></tr>';
+    }).join("")||'<tr><td colspan="4">No contacts yet.</td></tr>';
+  }catch(e){if(epoch===contactEpoch)supplierError(e);}
+}
+function pageInfo(prefix,page,total){
+  $(prefix+"PageInfo").textContent="Page "+page+" of "+Math.max(1,Math.ceil(total/50))+" · "+total+" records";
+  $(prefix+"Prev").disabled=page<=1;
+  $(prefix+"Next").disabled=page*50>=total;
+}
+$("supplierSearch").addEventListener("input",()=>{clearTimeout(supplierTimer);supplierEpoch++;supplierPage=1;supplierTimer=setTimeout(loadSuppliers,250);});
+$("supplierFilter").addEventListener("change",()=>{supplierPage=1;loadSuppliers();});
+$("supplierPrev").addEventListener("click",()=>{if(supplierPage>1){supplierPage--;loadSuppliers();}});
+$("supplierNext").addEventListener("click",()=>{supplierPage++;loadSuppliers();});
+$("contactPrev").addEventListener("click",()=>{if(contactPage>1){contactPage--;loadSupplierContacts();}});
+$("contactNext").addEventListener("click",()=>{contactPage++;loadSupplierContacts();});
+$("supplierRefresh").addEventListener("click",loadSuppliers);
+$("supplierReset").addEventListener("click",()=>{supplierId=null;selectedSupplier=null;contactEpoch++;$("supplierForm").reset();resetContact();$("supplierContactPanel").classList.add("hidden");});
+$("supplierContactReset").addEventListener("click",resetContact);
+$("supplierForm").addEventListener("submit",async e=>{
+  e.preventDefault();const form=e.currentTarget, btn=form.querySelector('button');btn.disabled=true;
+  try{const data=await api(supplierId?supplierPath(supplierId):"suppliers",{method:supplierId?"PATCH":"POST",body:JSON.stringify(formValues(form))});supplierId=supplierId||data.id;selectedSupplier=supplierId;contactPage=1;resetContact();$("supplierContactTitle").textContent="Contacts — "+form.elements.company_name.value;$("supplierContactPanel").classList.remove("hidden");showMessage($("supplierMessage"),"Supplier saved.");await loadSuppliers();await loadSupplierContacts();}catch(err){supplierError(err);}finally{btn.disabled=false;}
+});
+$("supplierRows").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-supplier-edit],[data-supplier-delete]");if(!b)return;
+  const id=b.dataset.supplierEdit||b.dataset.supplierDelete,s=supplierCache.find(x=>x.id===id);if(!s)return;
+  if(b.dataset.supplierDelete){if(!confirm("Permanently delete "+s.company_name+" and all its contacts?"))return;b.disabled=true;try{await api(supplierPath(id),{method:"DELETE"});if(selectedSupplier===id)$("supplierReset").click();await loadSuppliers();}catch(err){supplierError(err);}finally{b.disabled=false;}return;}
+  supplierId=id;selectedSupplier=id;contactPage=1;populateForm($("supplierForm"),s);resetContact();$("supplierContactRows").replaceChildren();$("supplierContactTitle").textContent="Contacts — "+s.company_name;$("supplierContactPanel").classList.remove("hidden");await loadSupplierContacts();
+});
+$("supplierContactForm").addEventListener("submit",async e=>{
+  e.preventDefault();if(!selectedSupplier)return;const form=e.currentTarget,btn=form.querySelector("button");btn.disabled=true;
+  try{await api(contactId?"contacts/"+encodeURIComponent(contactId):supplierPath(selectedSupplier)+"/contacts",{method:contactId?"PATCH":"POST",body:JSON.stringify(formValues(form))});resetContact();showMessage($("supplierMessage"),"Contact saved.");await loadSupplierContacts();}catch(err){supplierError(err);}finally{btn.disabled=false;}
+});
+$("supplierContactRows").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-contact-edit],[data-contact-delete]");if(!b)return;const id=b.dataset.contactEdit||b.dataset.contactDelete,c=contactCache.find(x=>x.id===id);if(!c)return;
+  if(b.dataset.contactEdit){contactId=id;populateForm($("supplierContactForm"),c);return;}
+  if(!confirm("Permanently delete this contact?"))return;b.disabled=true;
+  try{await api("contacts/"+encodeURIComponent(id),{method:"DELETE"});if(contactId===id)resetContact();await loadSupplierContacts();}catch(err){supplierError(err);}finally{b.disabled=false;}
+});
 
 checkSession();
