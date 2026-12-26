@@ -7,17 +7,13 @@ import hmac
 import json
 import time
 import uuid
-import urllib.request
-import urllib.error
+import subprocess
+import shutil
 
 URL = "https://feature-supplier-management.solvanta-logistics.pages.dev/api/whatsapp/webhook"
 ACCOUNT = "1594850742308570"
 PHONE = "1269125489627089"
 PEER = "12025550123"
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
 
 def build(run, timestamp):
     mid = "wamid.solvanta-e2e-" + run
@@ -34,14 +30,21 @@ def signature(secret, raw):
     return "sha256="+hmac.new(secret,raw,hashlib.sha256).hexdigest()
 
 def send(raw, sig, expected):
-    req = urllib.request.Request(URL,data=raw,headers={"Content-Type":"application/json","X-Hub-Signature-256":sig},method="POST")
-    try:
-        with urllib.request.build_opener(NoRedirect()).open(req,timeout=20) as res:
-            code, body = res.status,res.read(1024)
-    except urllib.error.HTTPError as exc:
-        code, body = exc.code,exc.read(1024)
+    # Pass signature and payload through stdin, not process arguments.
+    # curl's config parser accepts quoted strings; JSON escaping protects quotes.
+    config = 'header = ' + json.dumps("X-Hub-Signature-256: "+sig) + '\n'
+    config += 'data-binary = ' + json.dumps(raw.decode("utf-8")) + '\n'
+    result = subprocess.run(["curl","-q","--silent","--show-error","--max-time","20",
+        "--proto","=https","--request","POST","--header","Content-Type: application/json",
+        "--write-out","\\n%{http_code}","--config","-",URL],
+        input=config.encode(),capture_output=True,check=True)
+    body, sep, status = result.stdout.rpartition(b"\n")
+    if not sep or not status.isdigit():
+        raise RuntimeError("Missing HTTP response status")
+    code = int(status)
     if code != expected or body != (b"OK" if expected==200 else b"Forbidden"):
-        raise RuntimeError(f"Unexpected webhook response: HTTP {code}; inspect preview logs")
+        detail = " (Cloudflare client restriction)" if b"error code: 1010" in body else ""
+        raise RuntimeError(f"Unexpected webhook response: HTTP {code}{detail}; inspect preview logs")
     print(f"HTTP {code} as expected")
 
 def verification_sql(mid, inbound, status):
@@ -59,6 +62,8 @@ def main():
     if not args.send:
         parser.print_help()
         return
+    if not shutil.which('curl'):
+        raise SystemExit('curl is required for the Preview HTTP test')
     run=uuid.uuid4().hex
     mid,inbound,status=build(run,str(int(time.time())))
     print("Preview only. No real messages sent. Run:",run)
