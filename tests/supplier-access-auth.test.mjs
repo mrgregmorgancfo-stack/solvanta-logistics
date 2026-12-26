@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
-globalThis.crypto=webcrypto;
+Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});
 const {verifyAccess}=await import('data:text/javascript;base64,'+Buffer.from(await readFile(new URL('../workers/supplier-mcp/access-auth.js',import.meta.url))).toString('base64'));
 const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const jwk={...await crypto.subtle.exportKey('jwk',pair.publicKey),kid:'test'};
