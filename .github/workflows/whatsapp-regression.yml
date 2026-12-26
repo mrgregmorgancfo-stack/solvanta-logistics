@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/whatsapp-webhook.test.mjs tests/whatsapp-outbound.test.mjs
+      - run: node --test tests/whatsapp-webhook.test.mjs tests/whatsapp-outbound.test.mjs tests/supplier-mcp.test.mjs
       - run: python -m unittest discover -s tests -p 'test_whatsapp*.py'
       - run: |
           python - <<'PY'
