@@ -3,9 +3,7 @@ const fail=(error,status=400)=>reply({ok:false,error},status);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,"0")).join("");
 // A signed inbound opt-out is a durable peer-level suppression, independent of contact registration.
-const optOutGuard=`NOT EXISTS(SELECT 1 FROM supplier_messages m JOIN supplier_conversations cv ON cv.id=m.conversation_id
- WHERE cv.phone_number_id=? AND cv.peer_id=? AND m.direction='inbound' AND m.message_type='text'
- AND lower(trim(m.body,char(9)||char(10)||char(13)||' ')) IN ('stop','unsubscribe','cancel','end','quit','stop all','stop messages','opt out','désabonner','désinscription','arrêt'))`;
+const optOutGuard=`NOT EXISTS(SELECT 1 FROM whatsapp_suppressions WHERE phone_number_id=? AND peer_id=?)`;
 export async function outbound(request,env,user,path,transport=fetch){
  if(user?.role!=="admin")return fail("Administrator required",403);
  const url=new URL(request.url), method=request.method;
@@ -23,6 +21,7 @@ export async function outbound(request,env,user,path,transport=fetch){
    "whatsapp/conversations":["SELECT * FROM supplier_conversations WHERE phone_number_id=? AND peer_id=? LIMIT 1",phone,peer],
    "whatsapp/messages":["SELECT m.* FROM supplier_messages m JOIN supplier_conversations c ON c.id=m.conversation_id WHERE c.phone_number_id=? AND c.peer_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT 100",phone,peer],
    "whatsapp/dispatches":[`SELECT d.*, CASE
+ WHEN EXISTS(SELECT 1 FROM whatsapp_dispatch_cancellations x WHERE x.dispatch_id=d.id) THEN 'cancelled'
  WHEN EXISTS(SELECT 1 FROM message_status_events s WHERE s.phone_number_id=d.phone_number_id AND s.provider_message_id=d.provider_message_id AND s.status='read') THEN 'read'
  WHEN EXISTS(SELECT 1 FROM message_status_events s WHERE s.phone_number_id=d.phone_number_id AND s.provider_message_id=d.provider_message_id AND s.status='delivered') THEN 'delivered'
  WHEN EXISTS(SELECT 1 FROM message_status_events s WHERE s.phone_number_id=d.phone_number_id AND s.provider_message_id=d.provider_message_id AND s.status='failed') THEN 'failed'
@@ -86,7 +85,10 @@ export async function outbound(request,env,user,path,transport=fetch){
   return fail("Dispatch rate limit reached",429);
  }
  // Retain a blocked reservation as a conservative no-retry record.
- if(!await authorized())return fail("Contact authorization changed; dispatch not sent",403);
+ if(!await authorized()){
+  await stmt("INSERT OR IGNORE INTO whatsapp_dispatch_cancellations(dispatch_id,reason) VALUES(?,?)",b.dispatch_id,"authorization_changed").run();
+  return fail("Contact authorization changed; dispatch not sent",403);
+ }
  try{
  const res=await transport("https://graph.facebook.com/"+env.WHATSAPP_GRAPH_VERSION+"/"+phone+"/messages",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{"Authorization":"Bearer "+env.WHATSAPP_ACCESS_TOKEN,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to:peer,type:"text",text:{body:b.text}})});
  const data=await res.json();
