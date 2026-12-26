@@ -10,8 +10,18 @@ custom_domain = true
 
 [vars]
 SUPPLIER_MCP_ENABLED = "false"
+WHATSAPP_PHONE_NUMBER_ID = "1269125489627089"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "solvanta-logistics-preview-db"
 database_id = "a598dd24-7ee5-44a9-a65a-fb9f304e0681"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+head_sampling_rate = 1
