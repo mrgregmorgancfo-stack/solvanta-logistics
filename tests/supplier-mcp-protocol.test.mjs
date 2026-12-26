@@ -1,0 +1,13 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const load=async path=>readFile(new URL('../functions/lib/'+path,import.meta.url),'utf8');
+const tools='data:text/javascript;base64,'+Buffer.from(await load('supplier-mcp-tools.js')).toString('base64');
+const protocol=(await load('supplier-mcp-protocol.js')).replace('./supplier-mcp-tools.js',tools);
+const {handleSupplierRpc}=await import('data:text/javascript;base64,'+Buffer.from(protocol).toString('base64'));
+const admin={role:'admin'};
+const msg=(method,params)=>({jsonrpc:'2.0',id:1,method,params});
+test('protocol discovery and initialization',async()=>{assert.equal((await handleSupplierRpc(msg('initialize'),null,admin)).result.protocolVersion,'2025-03-26');assert.equal((await handleSupplierRpc(msg('tools/list'),null,admin)).result.tools.length,5);});
+test('unauthorized calls and invalid requests fail closed',async()=>{assert.equal((await handleSupplierRpc(msg('tools/list'),null,null)).error.code,-32001);assert.equal((await handleSupplierRpc([],null,admin)).error.code,-32600);assert.equal((await handleSupplierRpc(msg('tools/call',{name:'arbitrary_sql'}),null,admin)).error.code,-32602);});
+test('notification and unknown method',async()=>{assert.equal(await handleSupplierRpc({jsonrpc:'2.0',method:'notifications/initialized'},null,admin),null);assert.equal((await handleSupplierRpc(msg('unknown'),null,admin)).error.code,-32601);});
+test('tool errors do not disclose internal details',async()=>{const r=await handleSupplierRpc(msg('tools/call',{name:'supplier_search',arguments:{query:'a'}}),{prepare(){throw Error('private database details')}},admin);assert.equal(r.result.isError,true);assert.doesNotMatch(JSON.stringify(r),/private database details/);});
