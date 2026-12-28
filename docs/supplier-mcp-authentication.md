@@ -13,3 +13,16 @@ The internal POST /api/supplier-mcp route uses the existing verified staff sessi
 - Do not expose credentials, message bodies, arbitrary SQL or outbound messaging in the initial release.
 
 No production deployment, flag activation or OAuth provider selection is implied by this design.
+
+
+## Administrative review and contact protection requirements
+
+The current remote MCP service remains read-only. A future administrative review feature must preserve the preview-only database boundary and fail closed when a record's authorization or qualification is not established.
+
+- Keep historical outreach, unqualified records, delivery failures and security-flagged correspondence outside the approved supplier register. Mailbox presence or a successful reply is not evidence of purchasing authorization or consent.
+- Honor existing suppression and opt-out decisions. Any future protective mutation must be individually authorized, must not remove a suppression or enable outbound messaging, and must retain an audit record without storing credentials or message bodies.
+- Treat qualification and possible duplicate records as review findings only. Do not automatically merge, delete, import or promote contact records; require an independent documented review before changing approved supplier data.
+- Preserve existing administrator-only OAuth validation, minimize scopes, and reject client-supplied actor or role claims. The administrative review feature may not expose generic SQL, bulk contact export/import or outbound communication tools.
+- Before any implementation is approved, validate non-administrator denial, preview/production separation, suppression preservation, audit redaction, replay safety and unchanged outbound-message restrictions. Runtime mutation tools and expanded OAuth grants remain disabled until independently reviewed.
+
+This section records proposed safeguards only. It does not enable a write tool, grant a permission, change any database record, or authorize deployment.
