@@ -435,7 +435,7 @@ export async function onRequest(context) {
 
   if(path==="desk"){
     const {desk}=await import("../lib/desk.js");
-    return desk(request,env.DB,{hashPassword,verifyPassword,getAdmin:()=>getSession(request,env)});
+    return desk(request,env.DB,{env,hashPassword,verifyPassword,getAdmin:()=>getSession(request,env)});
   }
 
   // HEALTH CHECK

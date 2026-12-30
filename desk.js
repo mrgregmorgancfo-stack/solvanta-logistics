@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id),staff=location.search==='?staff';
 const stages=['Booking confirmed','Awaiting collection','Collected','In transit','Out for delivery','Delivered'];
 const usd=cents=>'USD '+(cents/100).toFixed(2);
-let rows=[],busy=false,ref;
+let stripe=false,rows=[],busy=false,ref;
 const node=(tag,str)=>{const e=document.createElement(tag);e.textContent=str;return e};
 const button=(label,fn)=>{const el=node('button',label);el.onclick=fn;return el};
 async function api(action,data={}){
@@ -39,9 +39,11 @@ $('booking').onsubmit=e=>{
 };
 async function refresh(selected){
  const data=await api(staff?'dispatch':'list');
- rows=data.loads;$('login').hidden=true;$('grid').hidden=false;
+ stripe=data.stripe;rows=data.loads;$('login').hidden=true;$('grid').hidden=false;
  if(staff){
-  $('left').replaceChildren(node('h2','Preview operations'),node('p',rows.length+' recent bookings'),node('p',rows.filter(r=>r.stage===5).length+' delivered'),node('p',usd(rows.reduce((s,r)=>s+r.cents*r.paid,0))+' simulated payments'));
+  $('left').replaceChildren(node('h2','Preview operations'),node('p',rows.length+' recent bookings'),node('p',rows.filter(r=>r.stage===5).length+' delivered'),node('p',usd(rows.reduce((s,r)=>s+(r.paid?r.cents:0),0))+' test payments'),button('Check integrations',()=>run(async()=>{
+ const result=await api('probe');$('message').textContent='Stripe · '+result.stripe+' | Zoho · '+result.zoho+' | WhatsApp · '+result.whatsapp
+ })));
  }else $('account').replaceChildren(node('span',data.handle+' · '),button('Sign out',()=>run(async()=>{await api('logout');location.replace('/desk')})));
  $('history').replaceChildren(...rows.map(r=>new Option(r.ref+' · '+stages[r.stage],r.ref)));
  if(rows.some(r=>r.ref===selected))$('history').value=selected;
@@ -52,9 +54,11 @@ function show(){
  $('mapbox').hidden=$('updates').hidden=!r;
  if(!r){box.textContent='No shipments yet.';return}
  const dest=r.lane?'San Francisco':'Seattle';
- box.replaceChildren(node('h3','Sample invoice · '+r.ref),node('p',r.created+' UTC · Portland → '+dest),node('p',r.kg+' kg · '+(r.priority?'Priority':'Standard')),node('strong',usd(r.cents)+(r.paid?' · Paid (simulation)':' · Unpaid')),node('br',''),button('Print invoice',()=>window.print()));
+ box.replaceChildren(node('h3','Sample invoice · '+r.ref),node('p',r.created+' UTC · Portland → '+dest),node('p',r.kg+' kg · '+(r.priority?'Priority':'Standard')),node('strong',usd(r.cents)+(r.paid===2?' · Stripe sandbox confirmed (before tax)':r.paid?' · Paid (simulation)':' · Unpaid')),node('br',''),button('Print invoice',()=>window.print()));
  const change=action=>run(async()=>{await api(action,{ref:r.ref,stage:r.stage});await refresh(r.ref)});
- if(!staff&&!r.paid)box.append(button('Simulate payment',()=>change('pay')));
+ if(staff)box.append(button('Save internal Zoho test draft',()=>run(async()=>{await api('draft',{ref:r.ref});$('message').textContent='Draft saved. No message sent.'})));
+ if(!staff&&!r.paid&&stripe)box.append(button('Stripe test checkout',()=>run(async()=>{const session=await api('checkout',{ref:r.ref});location.assign(session.url)})));
+ if(!stripe&&!staff&&!r.paid)box.append(button('Simulate payment',()=>change('pay')));
  if(!staff&&r.stage<5)box.append(button('Advance demo',()=>change('advance')));
  box.append(node('h3',stages[r.stage]));
  $('line').setAttribute('d',r.lane?'M108 80 Q152 142 225 122':'M108 80 Q200 100 262 30');
@@ -66,4 +70,12 @@ function show(){
 }
 $('history').onchange=$('channel').onchange=show;
 $('refresh').onclick=()=>run(()=>refresh($('history').value));
-run(async()=>{try{await refresh()}catch(e){if(staff){const link=node('a','Sign in as an administrator');link.href='/admin';$('message').replaceChildren(link,' to view recent bookings.')}else if(e.message!=='Sign in to continue.')throw e}});
+run(async()=>{try{
+ const params=new URLSearchParams(location.search),saved=params.get('ref'),session=params.get('session');
+ await refresh(saved);
+ if(!staff&&session&&saved){
+  window.history.replaceState({},'','/desk');
+  const result=await api('confirm',{ref:saved,session});await refresh(saved);
+  $('message').textContent='Stripe sandbox confirmed · '+usd(result.total)
+ }
+ }catch(e){if(staff){const link=node('a','Sign in as an administrator');link.href='/admin';$('message').replaceChildren(link,' to view recent bookings.')}else if(e.message!=='Sign in to continue.')throw e}});

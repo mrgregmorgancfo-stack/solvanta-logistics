@@ -100,3 +100,20 @@ test('partner access is separate, requires approval and expires on disable',asyn
  assert.equal((await partner('disable',base,admin)).status,200);
  assert.equal((await partner('me',null,cookie)).status,401);
 });
+
+test('staff password login, session, admin-only provider probe and logout',async()=>{
+ const {pbkdf2Sync,randomBytes}=await import('node:crypto');
+ const salt=randomBytes(16),password=randomBytes(20).toString('hex'),email='admin@example.invalid';
+ db.prepare("UPDATE staff_users SET password_salt=?,password_hash=? WHERE id='a'").run(salt.toString('base64url'),pbkdf2Sync(password,salt,100000,32,'sha256').toString('base64url'));
+ db.exec(readFileSync('ops/portal/platform.sql','utf8'));
+ const origin='https://platform-preview.solvanta-logistics.pages.dev';
+ const req=(path,body,cookie='')=>onRequest({env,request:new Request(origin+'/api/'+path,{method:body?'POST':'GET',headers:{Origin:origin,Cookie:cookie,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})});
+ assert.equal((await req('auth/login',{email,password:'incorrect'})).status,401);
+ const res=await req('auth/login',{email,password});assert.equal(res.status,200);
+ const cookie=res.headers.get('set-cookie').split(';')[0];
+ assert.equal((await (await req('auth/me',null,cookie)).json()).user.role,'admin');
+ assert.equal((await req('desk',{action:'probe'})).status,403);
+ assert.equal((await req('desk',{action:'probe'},cookie)).status,200);
+ assert.equal((await req('desk',{action:'dispatch'},cookie)).status,200);
+ assert.match((await req('auth/logout',{},cookie)).headers.get('set-cookie'),/Max-Age=0/i)
+});

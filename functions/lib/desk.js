@@ -1,5 +1,6 @@
+import {checkout,draft,probe,stripeReady} from './providers.js';
 // Isolated sandbox. No outbound transport or production hosts.
-export async function desk(request,db,{hashPassword,verifyPassword,getAdmin}){
+export async function desk(request,db,{hashPassword,verifyPassword,getAdmin,env={}}){
  const url=new URL(request.url);
  const send=(body,status=200,headers={})=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...headers}});
  const error=(message,status=400)=>send({error:message},status);
@@ -34,13 +35,28 @@ export async function desk(request,db,{hashPassword,verifyPassword,getAdmin}){
   return send({handle},200,cookie(token,7200))
  }
  const client=await q('SELECT id,handle FROM platform_sessions s JOIN platform_clients c ON c.id=s.owner WHERE token=? AND expires>?',key,now).first();
- const staff= b.action==='dispatch' ? await getAdmin():null;
- if(b.action==='dispatch'&&staff?.role!=='admin')return error('Administrator access required.',403);
+ const privileged=['dispatch','probe','draft'].includes(b.action);
+ const staff= privileged ? await getAdmin():null;
+ if(privileged&&staff?.role!=='admin')return error('Administrator access required.',403);
  if(!client&&!staff)return error('Sign in to continue.',401);
+ if(b.action==='probe')return send(await probe(env));
+ if(['draft','checkout','confirm'].includes(b.action)){
+  if(typeof b.ref!=='string')return error('Select a booking.');
+  const row=staff?await q('SELECT * FROM platform_loads WHERE ref=?',b.ref).first():await q('SELECT * FROM platform_loads WHERE ref=? AND owner=?',b.ref,client.id).first();
+  if(!row)return error('Booking unavailable.',404);
+  try{
+   if(b.action==='draft')return send(await draft(env,row));
+   if(b.action==='checkout')return send(await checkout(env,row));
+   if(typeof b.session!=='string')return error('Invalid session.');
+   const paid=await checkout(env,row,b.session);
+   const changed=await q('UPDATE platform_loads SET paid=2 WHERE ref=? AND owner=? AND paid=0',row.ref,client.id).run();
+   return changed.meta.changes?send(paid):error('Refresh payment status.',409)
+  }catch{return error('Provider not configured or confirmation unavailable. Check the staff overview.',503)}
+ }
  if(b.action==='list'||b.action==='dispatch'){
   const sql='SELECT l.*, (SELECT json_group_array(json_object(\'stage\',stage,\'at\',at)) FROM platform_events e WHERE e.ref=l.ref) history FROM platform_loads l ';
   const rows=staff?await q(sql+'ORDER BY created DESC LIMIT 100').all():await q(sql+'WHERE owner=? ORDER BY created DESC LIMIT 100',client.id).all();
-  return send({handle:client?.handle,loads:rows.results.map(({owner,history,...r})=>({...r,history:JSON.parse(history)}))})
+  return send({stripe:stripeReady(env),handle:client?.handle,loads:rows.results.map(({owner,history,...r})=>({...r,history:JSON.parse(history)}))})
  }
  if(b.action==='book'){
   if(![0,1].includes(b.lane)||![0,1].includes(b.priority)||!Number.isInteger(b.kg)||b.kg<1||b.kg>20000||typeof b.ref!=='string'||!/^TEST-[A-F0-9]{24}$/.test(b.ref))return error('Check the route and weight.');
