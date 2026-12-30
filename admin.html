@@ -336,7 +336,17 @@
       .invoice-preview * { color: #111 !important; }
     }
   </style>
-</head>
+<style>
+body{background:#f6f5ef;color:#102442}
+.page-header{background:#102442;border-bottom:3px solid #c9a34a}
+.page-header a{color:#e4ca83;text-decoration:none;margin-right:12px;display:inline-block}
+.header-inner{flex-wrap:wrap;gap:12px}
+body:has(#loginPanel:not([hidden]):not(.hidden)){min-height:100vh;background:linear-gradient(90deg,#09182df2,#09182d80),url(/images/road-transport.jpg) center/cover fixed}
+.panel{border-radius:5px;background:white;border-top:3px solid #c9a34a}
+.login-panel{padding:clamp(20px,4vw,42px);max-width:470px;margin:7vh auto}
+h1,h2{font:500 34px/1.15 Georgia,serif;letter-spacing:-.03em}h2{font-size:26px}
+#loginPanel input{font-size:16px}
+</style></head>
 
 <body>
   <header class="page-header">
@@ -345,7 +355,7 @@
         <div class="brand">SOLVANTA <span>LOGISTICS</span></div>
         <div class="header-caption">Secure staff operations portal</div>
       </div>
-      <div class="header-caption">Authorised personnel only</div>
+      <div class="header-caption"><a href="/">Website</a> <a href="/suppliers">Procurement</a> <a href="/desk?staff">Bookings</a></div>
     </div>
   </header>
 

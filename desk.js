@@ -66,4 +66,4 @@ function show(){
 }
 $('history').onchange=$('channel').onchange=show;
 $('refresh').onclick=()=>run(()=>refresh($('history').value));
-run(async()=>{try{await refresh()}catch(e){if(staff)$('message').textContent='Sign in as an administrator at /admin before opening this view.';else if($('login').hidden)throw e}});
+run(async()=>{try{await refresh()}catch(e){if(staff){const link=node('a','Sign in as an administrator');link.href='/admin';$('message').replaceChildren(link,' to view recent bookings.')}else if(e.message!=='Sign in to continue.')throw e}});

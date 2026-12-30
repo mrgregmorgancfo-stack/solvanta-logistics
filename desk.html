@@ -8,7 +8,7 @@ body{background:#f5f5f0}main{padding:40px 0 80px;min-height:78vh}h1{font:normal 
 <div id="intro"><div id="account"></div><h1>Customer desk</h1><p>Preview only · Use a test username and a unique test password. Bookings are saved in the preview database. Rates, location updates and payments are simulated. No messages are sent.</p>
 <p><a href="/freight">Try without an account</a> &nbsp; / &nbsp; <a href="/desk?staff">Staff overview</a></p></div>
 <p role="alert" id="message"></p>
-<article id="login" hidden><h2>Access your bookings</h2><form id="auth" method="post">
+<article id="login" hidden><h2>Access your bookings</h2><form id="auth" method="post" action="/api/desk">
 <label>Test username<input id="handle" autocomplete="username" pattern="[a-zA-Z0-9_\-]{4,32}" required placeholder="4–32 letters, numbers, _ or -"></label>
 <label>Test password<input type="password" autocomplete="current-password" id="password" minlength="12" maxlength="128" required placeholder="At least 12 characters"></label>
 <button class="svgo" value="login">Sign in</button> <button value="register">Create test account</button></form></article>
