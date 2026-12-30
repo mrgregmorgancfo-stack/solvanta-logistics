@@ -56,9 +56,9 @@ export async function procurement(request,db,user){
     const kind=Object.hasOwn(stages,view);
     const sources={
       Suppliers:'SELECT id,company_name,country,product_category,procurement_status,general_email FROM suppliers',
-      Verified:"SELECT company_name,contact_name,job_title,email,phone_e164,do_not_contact,contact_id FROM supplier_directory WHERE verification_status='verified' AND do_not_contact=0",
-      Unverified:"SELECT company_name,contact_name,job_title,email,phone_e164,do_not_contact,contact_id FROM supplier_directory WHERE coalesce(verification_status,'')!='verified' AND do_not_contact=0",
-      Restricted:"SELECT company_name,contact_name,job_title,contact_id FROM supplier_directory WHERE do_not_contact=1",
+      Verified:"SELECT company_name,contact_name,job_title,email,phone_e164,do_not_contact,evidence,contact_id FROM preview_directory WHERE verification_status='verified' AND do_not_contact=0",
+      Unverified:"SELECT company_name,contact_name,job_title,email,phone_e164,do_not_contact,evidence,contact_id FROM preview_directory WHERE coalesce(verification_status,'')!='verified' AND do_not_contact=0",
+      Restricted:"SELECT company_name,contact_name,job_title,email,phone_e164,evidence,contact_id FROM preview_directory WHERE do_not_contact=1",
       Staff:'SELECT email,role,active FROM staff_users',
       Reports:"SELECT kind,state,count(*) AS records,count(distinct supplier_id) AS suppliers FROM preview_current GROUP BY kind,state",
       History:"SELECT m.created_at,m.direction,m.message_type,s.company_name,m.id FROM supplier_messages m JOIN supplier_conversations c ON c.id=m.conversation_id JOIN supplier_contacts h ON h.id=c.contact_id JOIN suppliers s ON s.id=h.supplier_id WHERE h.do_not_contact=0 AND h.verification_status='verified'"
@@ -66,14 +66,14 @@ export async function procurement(request,db,user){
     const activity=['Dashboard','Audit'].includes(view)||kind;
     if(!activity&&!Object.hasOwn(sources,view)) return fail('Unknown view');
     const source=activity?`SELECT p.*,s.company_name,u.email FROM ${view==='Audit'?'preview_procurement':'preview_current'} p JOIN suppliers s ON p.supplier_id=s.id JOIN staff_users u ON u.id=p.actor`:sources[view];
-    const search=activity?'company_name||title||kind||state':view==='Staff'?'email':view==='Reports'?'kind||state':view==='Suppliers'?"company_name||ifnull(product_category,'')||ifnull(country,'')":view==='History'?'company_name':"company_name||ifnull(contact_name,'')"+(view==='Restricted'?'':"||ifnull(email,'')");
+    const search=activity?'company_name||title||kind||state':view==='Staff'?'email':view==='Reports'?'kind||state':view==='Suppliers'?"company_name||ifnull(product_category,'')||ifnull(country,'')":view==='History'?'company_name':"company_name||ifnull(contact_name,'')"+"||ifnull(email,'')||ifnull(phone_e164,'')";
     const order=activity?'seq DESC':view==='Staff'?'email':view==='Reports'?'kind,state':view==='History'?'created_at DESC,id':view==='Suppliers'?'company_name,id':'company_name,contact_id';
     const args=kind?[q,view]:[q];
     const rows=await db.prepare(`SELECT *,count(*) OVER() AS total FROM (${source}) WHERE (${search}) LIKE ? ${kind?'AND kind=?':''} ORDER BY ${order} LIMIT 25 OFFSET ?`).bind(...args,(page-1)*25).all();
     const result={rows:rows.results,total:rows.results[0]?.total||0,stages,user:user.email};
     if(view==='Dashboard'||view==='Reports'){
       result.stats=await db.prepare(`SELECT (SELECT count(*) FROM suppliers) AS Suppliers,
-        (SELECT count(*) FROM supplier_contacts WHERE verification_status='verified' AND do_not_contact=0) AS Verified,
+        (SELECT count(*) FROM preview_directory WHERE verification_status='verified' AND do_not_contact=0) AS Verified,
         count(CASE WHEN kind='RFQ' AND state!='Closed' THEN 1 END) AS RFQ,
         count(CASE WHEN kind='Quotation' AND state!='Archived' THEN 1 END) AS Quotation FROM preview_current`).first();
     }

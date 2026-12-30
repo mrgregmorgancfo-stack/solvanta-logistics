@@ -427,6 +427,12 @@ export async function onRequest(context) {
     return fail("Request origin rejected.", 403);
   }
 
+  if (path.startsWith("partner/")) {
+    if (!/^https:\/\/[a-z0-9-]+\.solvanta-logistics\.pages\.dev$/.test(url.origin)) return fail("Preview only.",403);
+    const { partner } = await import("../lib/partner.js");
+    return partner(request,env.DB,path.slice(8),{getAdmin:()=>getSession(request,env),hashPassword,verifyPassword});
+  }
+
   // HEALTH CHECK
 
   if (path === "health" && method === "GET") {

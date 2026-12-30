@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const names={Dashboard:'Dashboard',Suppliers:'Supplier directory',Verified:'Verified contacts',Unverified:'Unverified contacts',Restricted:'Do not contact',RFQ:'RFQs',Quotation:'Quotations',Catalogue:'Product catalogues',Order:'Purchase orders',Communication:'Communications',History:'WhatsApp activity',Reports:'Reports',Staff:'Staff roles',Audit:'Audit log'};
+const names={Dashboard:'Dashboard',Suppliers:'Supplier directory',Verified:'Verified contacts',Unverified:'Unverified contacts',Restricted:'Restricted contacts',RFQ:'RFQs',Quotation:'Quotations',Catalogue:'Product catalogues',Order:'Purchase orders',Communication:'Communications',History:'WhatsApp activity',Reports:'Reports',Staff:'Staff roles',Audit:'Audit log'};
 const groups={Workspace:['Dashboard','Suppliers','Verified','Unverified','Restricted'],Procurement:['RFQ','Quotation','Catalogue','Order','Communication','History'],Administration:['Reports','Staff','Audit']};
 const paths=[
 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -30,9 +30,9 @@ async function api(params,body){
 }
 const headings={company_name:'Supplier',contact_name:'Name',phone_e164:'Phone',product_category:'Category',procurement_status:'Status',general_email:'Company email',recorded:'Updated (UTC)',kind:'Type',state:'Status',title:'Subject',revision:'Version',created_at:'Time (UTC)',date:'Due / valid until'};
 const columns={
- Suppliers:['company_name','country','product_category','procurement_status','general_email'],
+ Suppliers:['company_name','id','country','product_category','procurement_status','general_email'],
  Staff:['email','role','active'],Reports:['kind','state','records','suppliers'],
- Verified:['contact_name','company_name','job_title','email','phone_e164'],Restricted:['company_name','contact_name','job_title'],
+ Verified:['contact_name','company_name','job_title','email','phone_e164','evidence'],Restricted:['company_name','contact_name','job_title','email','phone_e164','evidence'],
  History:['company_name','created_at','direction','message_type'],
  Audit:['title','company_name','kind','revision','email','recorded'],
  Dashboard:['title','company_name','kind','state','recorded'],
@@ -64,6 +64,7 @@ async function load(){
  if(view==='Dashboard')$('shortcuts').innerHTML=['Quotation','Catalogue','Order','Communication'].map(k=>`<button data-new="${k}">${icon(k)}${({Quotation:'Log quotation',Catalogue:'Add catalogue',Order:'Draft order',Communication:'Write draft'})[k]}</button>`).join('');
  if(stages[view]||view==='Dashboard')$('actions').innerHTML=`<button class="primary" data-new="${view==='Dashboard'?'RFQ':view}">＋ New ${view==='Dashboard'?'RFQ':view}</button>`;
  if(['Suppliers','Staff','Verified','Unverified','Restricted'].includes(view))$('actions').innerHTML=`<a class="btn" href="/admin#${view==='Staff'?'staff':'suppliers'}Tab">Manage in admin ↗</a>`;
+ if(view==='Verified')$('actions').innerHTML+='<button id="access">Supplier access</button>';
  if(view==='Reports'&&rows.length)$('actions').innerHTML='<button id="download">Export CSV</button>';
  const keys=columns[view],editable=!!rows[0]?.details;
  $('content').innerHTML=rows.length?`<table><thead><tr>${keys.map(k=>'<th>'+(headings[k]||k.replaceAll('_',' ')).replace(/^./,s=>s.toUpperCase())+'</th>').join('')}${editable?'<th>Details</th>':''}</tr></thead><tbody>${rows.map((r,i)=>'<tr>'+keys.map(k=>'<td>'+cell(r,k)+'</td>').join('')+(editable?'<td><button data-row="'+i+'">'+(view==='Audit'?'View':'Open')+'</button></td>':'')+'</tr>').join('')}</tbody></table>`:`<div class="empty">${view==='Dashboard'&&!$('query').value?'No activity yet. Create an RFQ or log a quotation to get started.':'No matching records.'}</div>`;
@@ -127,3 +128,32 @@ function route(){
 window.onhashchange=route;
 window.onpageshow=e=>{if(e.persisted)location.reload();};
 route();
+document.addEventListener('click',e=>{
+ if(e.target.id!=='access')return;
+ const d=$('editor');
+ d.innerHTML=`<div class="line"><h2 id="dialogTitle">Supplier access</h2><button id="close">Close</button></div>
+ <p>Only an approved supplier with a verified, linked directory contact can activate access. Imported contacts alone cannot sign in.</p>
+ <form id="accessForm"><div class="fields"><label class="wide">Business email<input required type="email" name="email"></label>
+ <label class="wide">Supplier ID for activation<input name="supplier_id" autocomplete="off"></label></div>
+ <button value="invite" class="primary">Generate activation code</button> <button value="disable">Disable access</button></form>
+ <p role="status" id="accessNotice"></p><textarea aria-label="One-time activation code" readonly hidden></textarea>`;
+ d.showModal();
+ $('close').onclick=()=>d.close();
+ const form=$('accessForm'),notice=$('accessNotice'),out=d.querySelector('textarea');
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const action=event.submitter.value;
+  if(action==='disable'&&!confirm('Disable this supplier login and terminate its session?'))return;
+  const body=Object.fromEntries(new FormData(form));
+  out.hidden=true;out.value='';notice.textContent='Checking eligibility…';
+  try{
+    const r=await fetch('/api/partner/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok)throw Error();
+    const result=await r.json();
+    if(result.code){
+      out.value=result.code;out.hidden=false;
+      notice.textContent='Valid for 24 hours at /supplier-login. Verify the recipient independently before sharing. No message sent.';
+    }else notice.textContent='Any matching login has been disabled.';
+  }catch{notice.textContent='Request declined. Check the supplier ID, approval, linked email and current access.';}
+ };
+});
