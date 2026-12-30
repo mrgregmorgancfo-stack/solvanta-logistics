@@ -433,6 +433,10 @@ export async function onRequest(context) {
     return partner(request,env.DB,path.slice(8),{getAdmin:()=>getSession(request,env),hashPassword,verifyPassword});
   }
 
+  if(path==="preview-stripe"){
+    const {handleStripe}=await import("../lib/preview-stripe.js");
+    return handleStripe(request,env);
+  }
   if(path==="desk"){
     const {desk}=await import("../lib/desk.js");
     return desk(request,env.DB,{env,hashPassword,verifyPassword,getAdmin:()=>getSession(request,env)});

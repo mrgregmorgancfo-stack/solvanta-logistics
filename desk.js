@@ -54,11 +54,17 @@ function show(){
  $('mapbox').hidden=$('updates').hidden=!r;
  if(!r){box.textContent='No shipments yet.';return}
  const dest=r.lane?'San Francisco':'Seattle';
- box.replaceChildren(node('h3','Sample invoice · '+r.ref),node('p',r.created+' UTC · Portland → '+dest),node('p',r.kg+' kg · '+(r.priority?'Priority':'Standard')),node('strong',usd(r.cents)+(r.paid===2?' · Stripe sandbox confirmed (before tax)':r.paid?' · Paid (simulation)':' · Unpaid')),node('br',''),button('Print invoice',()=>window.print()));
+ box.replaceChildren(node('h3','Sample invoice · '+r.ref),node('p',r.created+' UTC · Portland → '+dest),node('p',r.kg+' kg · '+(r.priority?'Priority':'Standard')),node('strong',usd(r.cents)+(r.paid===2?' · Stripe sandbox confirmed · tax-free':r.paid?' · Paid (simulation)':' · Unpaid')),node('br',''),button('Print invoice',()=>window.print()));
  const change=action=>run(async()=>{await api(action,{ref:r.ref,stage:r.stage});await refresh(r.ref)});
  if(staff)box.append(button('Save internal Zoho test draft',()=>run(async()=>{await api('draft',{ref:r.ref});$('message').textContent='Draft saved. No message sent.'})));
  if(!staff&&!r.paid&&stripe)box.append(button('Stripe test checkout',()=>run(async()=>{const session=await api('checkout',{ref:r.ref});location.assign(session.url)})));
  if(!stripe&&!staff&&!r.paid)box.append(button('Simulate payment',()=>change('pay')));
+ if(!staff&&!stripe&&!r.paid&&r.kg===500&&r.lane===0&&r.priority===0&&r.cents===20000){
+  const link=node('a','Open Stripe sandbox · USD 200.00');
+  link.href='https://buy.stripe.com/test_8x2dR95KCd6d4gtbn7eME00?client_reference_id='+encodeURIComponent(r.ref);
+  link.target='_blank';link.rel='noopener noreferrer';
+  box.append(node('br',''),link,node('p','Test cards only. Choose either Stripe or the local simulation. After Stripe checkout, return here and select Refresh.'));
+ }
  if(!staff&&r.stage<5)box.append(button('Advance demo',()=>change('advance')));
  box.append(node('h3',stages[r.stage]));
  $('line').setAttribute('d',r.lane?'M108 80 Q152 142 225 122':'M108 80 Q200 100 262 30');
