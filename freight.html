@@ -1,0 +1,55 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>Freight desk | Solvanta Logistics</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#102442;font:16px/1.55 Arial,sans-serif}header,section{background:#102442;color:white}nav,main,.hero{width:min(1120px,92%);margin:auto}nav,footer{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}nav{padding:21px 0;border-bottom:1px solid #ffffff38}a{color:inherit;text-underline-offset:5px}nav a:first-child{text-decoration:none;font-weight:800;letter-spacing:2px;margin-right:auto}section{background:linear-gradient(90deg,#09182d 5%,#102442ee 42%,#10244244),url(/images/road-transport.jpg) center/cover}.hero{padding:48px 0 66px}small{font-weight:bold;letter-spacing:2px;color:#e4ca83}h1{font-size:clamp(36px,5vw,64px);letter-spacing:-2px;line-height:1.05;margin:15px 0}.hero p{max-width:475px}main{margin-top:-32px;display:grid;grid-template-columns:1fr 1fr;gap:22px;padding-bottom:48px}article{background:white;padding:clamp(20px,3vw,36px);border:1px solid #e3e8ef;border-top:4px solid #c9a34a;min-width:0}h2{margin:0 0 18px;letter-spacing:-.7px}label{display:block;font-weight:bold;font-size:14px;margin:14px 0}input,select,button{font:inherit;color:inherit;padding:13px;border:1px solid #acb7c6;background:white;border-radius:5px}input,select{display:block;width:100%;margin-top:5px;font-size:16px}button{cursor:pointer;font-weight:bold}button.primary{color:white;background:#102442;border-color:#102442}button:hover{box-shadow:0 0 0 2px #c9a34a}strong{font-size:32px}footer{margin-top:16px}hr{border:0;border-top:1px solid #e3e8ef;margin:20px 0}svg{width:100%;background:#edf2f7}#status{font-weight:bold;color:#215749}main>footer{grid-column:1/-1}button:disabled{opacity:.55;cursor:default}
+@media(max-width:800px){main{grid-template-columns:100%}nav a:first-child{width:100%}}
+@media print{header,section,main>footer,button,form,svg{display:none}main{display:block;margin:0}}
+</style>
+<header><nav><a href="/">SOLVANTA LOGISTICS</a><a href="/#tracking">Track shipment</a><a href="/supplier-login">Supplier sign in</a><a href="/admin">Staff</a></nav></header>
+<section><div class=hero><small>CUSTOMER PREVIEW &nbsp; / &nbsp; ROAD FREIGHT</small><h1>Plan your shipment</h1><p>Try a booking with sample rates and simulated tracking. This tab keeps your demo only. No freight is dispatched, payments collected or messages sent.</p></div></section>
+<main><article><h2>Get a freight estimate</h2>
+<form id=quote><label>Sample route<select id=lane><option>Portland to Seattle</option><option>Portland to San Francisco</option></select></label>
+<label>Freight weight (kg)<input type=number required min=1 max=20000 value=500 id=kg></label>
+<label>Service<select id=service><option>Standard</option><option>Priority</option></select></label>
+<button class=primary>Calculate estimate</button></form>
+<div id=result aria-live=polite></div></article>
+<article><h2>Shipment activity</h2><div id=activity aria-live=polite></div>
+<svg viewBox="0 0 460 190" role=img aria-label="Illustrative route diagram, not live GPS">
+<path fill="#d5e4ed" d="M0 0H132L78 77 111 101 58 190H0Z"/>
+<path d="M60 150 Q170 150 230 95 T400 40" stroke="#102442" stroke-width="4" fill="none" stroke-dasharray="7 5" id=route />
+<g fill="#102442"><circle cx=60 cy=150 r=6/><circle cx=400 cy=40 r=6/><text x=24 y=178>Portland</text><text x=435 y=26 text-anchor=end id=dest>Seattle</text></g><circle id=pin r=10 fill="#c9a34a" stroke="#102442" stroke-width=3 cx=60 cy=150/></svg>
+<footer><button id=next>Advance demo</button><button id=reset>Reset demo</button></footer>
+<hr><label>Notification preview<select id=channel><option>Zoho Mail</option><option>WhatsApp</option></select></label><p id=notice></p></article>
+<footer><a href="/services">Explore logistics services</a><a href="/supplier-login">Activate supplier account →</a><a href="/suppliers">Procurement dashboard →</a></footer></main>
+<script>
+const el=id=>document.getElementById(id),key='solvanta.freight.v1',stages=['Booking confirmed','Awaiting collection','Collected','In transit','Out for delivery','Delivered'];
+let order=JSON.parse(sessionStorage.getItem(key)||'null'),draft;
+function price(lane,kg,priority){return ((lane?180:75)+kg*(lane?.55:.25))*(priority?1.3:1)}
+function render(){
+ const i=order?.step||0;
+ el('activity').replaceChildren();
+ function line(tag,value){const node=document.createElement(tag);node.textContent=value;el('activity').append(node)}
+ line('p',order?'DEMO-001 · '+order.route+' · '+order.kg+' kg · '+order.service:'No demo booking yet. Calculate an estimate to start.');
+ if(order){
+ line('h3',stages[i]);line('p','Sample invoice DEMO-001 · USD '+order.amount+' · '+(order.paid?'Paid (simulation)':'Unpaid'));
+ const print=document.createElement('button');print.textContent='Print invoice';print.onclick=()=>window.print();el('activity').append(print);
+ if(!order.paid){const pay=document.createElement('button');pay.textContent='Simulate payment';pay.onclick=()=>{order.paid=true;save()};el('activity').append(pay)}
+ }
+ el('dest').textContent=(order?.route||el('lane').value).split(' to ')[1];
+ const path=el('route'),point=path.getPointAtLength(path.getTotalLength()*[0,0,.08,.48,.92,1][i]);
+ el('pin').setAttribute('cx',point.x);el('pin').setAttribute('cy',point.y);
+ el('next').disabled=!order||i===5;
+ el('notice').textContent=order?el('channel').value+' draft · DEMO-001 · '+stages[i]:'Book a demo to preview status updates.';
+ el('quote').hidden=!!order;
+}
+function save(){sessionStorage.setItem(key,JSON.stringify(order));render()}
+el('quote').oninput=()=>{el('result').replaceChildren();render()};
+el('quote').onsubmit=e=>{
+ e.preventDefault();const lane=el('lane'),service=el('service'),kg=el('kg').valueAsNumber;
+ draft={route:lane.value,service:service.value,kg,amount:price(lane.selectedIndex,kg,service.selectedIndex).toFixed(2),paid:false,step:0};
+ el('result').innerHTML='<hr>Sample estimate<br><strong>USD '+draft.amount+'</strong><p>Illustrative transport charge only. Excludes taxes and insurance.</p><button class=primary id=book>Book demo shipment</button>';
+ el('book').onclick=()=>{order=draft;el('result').replaceChildren();save()}
+};
+el('next').onclick=()=>{if(order&&order.step<5){order.step++;save()}};
+el('reset').onclick=()=>{order=null;el('quote').reset();el('result').replaceChildren();save()};
+el('channel').onchange=render;render()
+</script></html>
