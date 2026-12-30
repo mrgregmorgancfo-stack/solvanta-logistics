@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
-<title>Solvanta Logistics | General Merchandise, Trading & Logistics</title>
+<meta name="robots" content="noindex"><title>Solvanta Logistics | General Merchandise, Trading & Logistics</title>
 <meta name="description" content="Solvanta Logistics connects business buyers with general merchandise, household goods, consumer products, business supplies, wholesale sourcing and international logistics coordination.">
 <meta name="theme-color" content="#102442">
 
@@ -1105,33 +1105,12 @@ button,input,select,textarea { font:inherit; }
 }
 </style>
 
-<script>
-function initApollo() {
-  var n=Math.random().toString(36).substring(7);
-  var o=document.createElement("script");
 
-  o.src="https://assets.apollo.io/micro/website-tracker/tracker.iife.js?nocache="+n;
-  o.async=true;
-  o.defer=true;
-
-  o.onload=function() {
-    if(window.trackingFunctions && window.trackingFunctions.onLoad) {
-      window.trackingFunctions.onLoad({
-        appId:"6afd1e86bbaf700014f3f610"
-      });
-    }
-  };
-
-  document.head.appendChild(o);
-}
-
-initApollo();
-</script>
 </head>
 
 <body>
 
-<header class="site-header">
+<aside style="background:#09182d;color:white;padding:9px;text-align:center;font-size:14px">Platform preview &nbsp; · &nbsp; <a style="color:#e4ca83" href="/freight">Customer desk</a> &nbsp; · &nbsp; <a style="color:#e4ca83" href="/supplier-login">Supplier access</a> &nbsp; · &nbsp; <a style="color:#e4ca83" href="/admin">Staff sign in</a></aside><header class="site-header">
   <div class="container">
     <nav class="navbar" aria-label="Main navigation">
 
@@ -1154,7 +1133,7 @@ initApollo();
         <li><a href="services.html">Logistics</a></li>
         <li><a href="index.html#tracking">Track Shipment</a></li>
         <li><a href="index.html#contact">Contact</a></li>
-        <li><a class="nav-cta" href="index.html#contact">Business Enquiry</a></li>
+        <li><a class="nav-cta" href="/freight">Freight Desk</a></li>
       </ul>
 
     </nav>
@@ -1187,8 +1166,8 @@ initApollo();
       </p>
 
       <div class="hero-actions">
-        <a class="btn" href="#products">Explore Our Products →</a>
-        <a class="btn btn-light" href="commercial.html">Commercial Operations</a>
+        <a class="btn" href="/freight">Get a freight estimate →</a>
+        <a class="btn btn-light" href="/supplier-login">Supplier portal</a>
       </div>
 
       <p class="hero-note">
@@ -2038,7 +2017,7 @@ initApollo();
       </div>
 
       <form class="contact-form" id="contactForm"
-        action="https://formspree.io/f/xgaobqbb" method="POST">
+        onsubmit="event.preventDefault();alert('Preview only. No enquiry sent.')" action="#" method="POST">
 
         <h3>Business Enquiry Form</h3>
         <p class="form-intro">
