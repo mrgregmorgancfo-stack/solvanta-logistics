@@ -355,7 +355,7 @@ h1,h2{font:500 34px/1.15 Georgia,serif;letter-spacing:-.03em}h2{font-size:26px}
         <div class="brand">SOLVANTA <span>LOGISTICS</span></div>
         <div class="header-caption">Secure staff operations portal</div>
       </div>
-      <div class="header-caption"><a href="/">Website</a> <a href="/suppliers">Procurement</a> <a href="/desk?staff">Bookings</a></div>
+      <div class="header-caption">Preview · <a href="/">Website</a> <a href="/suppliers">Procurement</a> <a href="/desk?staff">Bookings</a></div>
     </div>
   </header>
 
@@ -443,11 +443,13 @@ h1,h2{font:500 34px/1.15 Georgia,serif;letter-spacing:-.03em}h2{font-size:26px}
               <option value="Out for Delivery">Out for Delivery</option>
               <option value="Delivered">Delivered</option>
               <option value="On Hold">On Hold</option>
+              <option value="Shipment Received">Shipment Received</option>
               <option value="Cancelled">Cancelled</option>
             </select>
           </div>
         </div>
 
+        <p id="shipmentSummary" class="muted" role="status"></p>
         <div class="table-wrap">
           <table>
             <thead>

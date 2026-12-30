@@ -99,6 +99,10 @@ async function checkSession() {
 }
 
 function showLogin() {
+  shipmentsCache = [];
+  $("shipmentSearch").value = $("shipmentStatusFilter").value = "";
+  $("portalLink").hidden = true;
+  renderShipmentList();
   clearSupplierState();
   selectTab("shipmentsTab");
   $("loginPanel").classList.remove("hidden");
@@ -151,14 +155,21 @@ function selectTab(tabId) {
   }
 }
 
-async function loadShipments() {
-  try {
-    const data = await api("shipments");
-
-    shipmentsCache = data.shipments || [];
-
-    $("shipmentRows").innerHTML = shipmentsCache.length
-      ? shipmentsCache.map(s => `
+function renderShipmentList(){
+  const query = $("shipmentSearch").value.trim().toLowerCase();
+  const status = $("shipmentStatusFilter").value;
+  const visible = shipmentsCache.filter(s =>
+    (!status || s.status === status) &&
+    (!query || [s.reference,s.customer_name,s.origin,s.destination].some(v=>String(v || "").toLowerCase().includes(query)))
+  );
+  const count = states => shipmentsCache.filter(s=>states.includes(s.status)).length;
+  $("totalShipments").textContent = shipmentsCache.length;
+  $("inTransitShipments").textContent = count(["In Transit"]);
+  $("deliveredShipments").textContent = count(["Delivered"]);
+  $("attentionShipments").textContent = count(["On Hold","Customs Clearance"]);
+  $("shipmentSummary").textContent = 'Showing '+visible.length+' of '+shipmentsCache.length+' loaded shipments. Counters cover the latest 250 records. Needs attention includes customs clearance and holds.';
+    $("shipmentRows").innerHTML = visible.length
+      ? visible.map(s => `
         <tr>
           <td>
             <span class="ref">${escapeHtml(s.reference)}</span>
@@ -200,8 +211,19 @@ async function loadShipments() {
           </td>
         </tr>
       `).join("")
-      : `<tr><td colspan="6">No shipments yet. Create your first shipment.</td></tr>`;
+      : `<tr><td colspan="6">${shipmentsCache.length?'No shipments match these filters.':'No shipments yet. Create your first shipment.'}</td></tr>`;
 
+}
+$("shipmentSearch").addEventListener("input", renderShipmentList);
+$("shipmentStatusFilter").addEventListener("change", renderShipmentList);
+
+async function loadShipments() {
+  try {
+    const data = await api("shipments");
+
+    shipmentsCache = data.shipments || [];
+
+    renderShipmentList();
   } catch (e) {
     showMessage($("appMessage"), e.message, "error");
   }
