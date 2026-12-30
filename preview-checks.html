@@ -1,0 +1,53 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=robots content=noindex><title>Solvanta preview checks</title>
+<style>body{font:16px system-ui;color:#102442}iframe{border:0;transform-origin:0 0}pre{white-space:pre-wrap}</style>
+<h1>Preview layout and booking tests</h1><button id="start">Run desktop and mobile checks with disposable test accounts</button>
+<pre id="log" aria-live="polite"></pre><div id="frame"></div>
+<script>
+const log=s=>document.querySelector('#log').textContent+=s+'\n';
+const check=(b,s)=>{if(!b)throw Error(s)};
+const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,100))}throw Error('timed out')};
+async function openPage(url,w){
+ let frame=document.createElement('iframe');frame.width=w;frame.height=w<500?844:900;
+ frame.style.transform='scale('+Math.min(1,(innerWidth-20)/w)+')';
+ frame.src=url;const ready=new Promise(resolve=>frame.onload=resolve);document.querySelector('#frame').replaceChildren(frame);await ready;
+ const d=frame.contentDocument;await d.fonts.ready;
+ const overflow=d.documentElement.scrollWidth-w;
+ const broken=[...d.images].filter(i=>i.complete&&!i.naturalWidth&&i.getAttribute('src')).length;
+ log(w+' '+url+' '+(overflow>1?'OVERFLOW '+overflow:'fits')+' · '+broken+' failed images · '+d.title);
+ if(d.querySelector('#svmenu')&&w<500){d.querySelector('#svmenu').click();check(d.querySelector('#svlinks').offsetWidth,'mobile menu');d.querySelector('#svmenu').click()}
+ return d
+}
+async function flow(w){
+ const d=await openPage('/desk',w),find=s=>d.querySelector(s),txt=()=>find('#invoice').innerText;
+ const handle='qa_'+crypto.randomUUID().slice(0,8),password=crypto.randomUUID();
+ await wait(()=>!find('#login').hidden);
+ find('#handle').value=handle;find('#password').value=password;find('[value=register]').click();
+ await wait(()=>!find('#grid').hidden);
+ find('#kg').value='0';check(!find('#booking').checkValidity(),'weight validation');find('#kg').value='500';
+ find('#booking button').click();await wait(()=>txt().includes('USD 200.00'));
+ let ref=find('#history').value;
+ find('#invoice button:nth-of-type(2)').click();await wait(()=>txt().includes('Paid (simulation)'));
+ for(let stage of ['Awaiting collection','Collected','In transit','Out for delivery','Delivered']){
+ find('#invoice button:last-of-type').click();await wait(()=>txt().includes(stage))}
+ find('#channel').selectedIndex=1;find('#channel').onchange();check(find('#draft').textContent.includes('WhatsApp'),'draft');
+ check(d.documentElement.scrollWidth<=w+1,'booking overflow');
+ const api=async(action,b={})=>{let r=await fetch('/api/desk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...b})});return [r.status,await r.json()]};
+ await api('logout');check((await api('list'))[0]===401,'logout');
+ check((await api('login',{handle,password}))[0]===200,'login');
+ let row=(await api('list'))[1].loads[0];check(row.ref===ref&&row.stage===5&&row.paid&&row.history.length===6,'persistence');
+ await api('logout');log(w+' PASS registration, quote, booking, payment simulation, all stages, draft, logout, sign-in and saved history')
+}
+document.querySelector('#start').onclick=async function(){
+ if(location.hostname!=='platform-preview.solvanta-logistics.pages.dev')return;
+ this.disabled=true;
+ try{
+ const session=await fetch('/api/desk',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"action":"list"}'});
+ check(session.status===401,'Use a signed-out preview session. Status '+session.status);
+ for(let w of [1440,390]){
+ for(let path of ['/','/about','/commercial','/services','/freight','/supplier-login','/admin','/suppliers'])try{await openPage(path,w)}catch(e){log(path+' '+e.message)}
+ try{await flow(w)}catch(e){log(w+' FAIL '+e.message+' '+document.querySelector('iframe').contentDocument.querySelector('#message')?.textContent);break}
+ }
+ log('Finished')
+ }catch(e){log(e.message)}
+}
+</script></html>
