@@ -595,6 +595,13 @@ export async function onRequest(context) {
   const user = auth.user;
 
 
+  if (path === "procurement") {
+    if (user.role !== "admin") return fail("Administrator access required.", 403);
+    if (!/^https:\/\/[a-z0-9-]+\.solvanta-logistics\.pages\.dev$/.test(url.origin)) return fail("Preview only.", 403);
+    const { procurement } = await import("../lib/procurement.js");
+    return procurement(request, env.DB, user);
+  }
+
   // Internal MCP testing via the existing verified staff session.
   if (path === "supplier-mcp") {
     const { supplierMcpHttp } = await import("../lib/supplier-mcp-http.js");

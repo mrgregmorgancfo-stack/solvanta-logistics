@@ -106,6 +106,10 @@ function showLogin() {
 }
 
 function showDashboard() {
+  if (currentUser.role === "admin" && /^[a-z0-9-]+\.solvanta-logistics\.pages\.dev$/.test(location.hostname)) {
+    $("portalLink").hidden = false;
+    if (["#staffTab","#suppliersTab"].includes(location.hash)) selectTab(location.hash.slice(1));
+  }
   $("suppliersTabButton").classList.toggle("hidden", currentUser.role !== "admin");
   $("loginPanel").classList.add("hidden");
   $("dashboard").classList.remove("hidden");

@@ -1,0 +1,129 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const names={Dashboard:'Dashboard',Suppliers:'Supplier directory',Verified:'Verified contacts',Unverified:'Unverified contacts',Restricted:'Do not contact',RFQ:'RFQs',Quotation:'Quotations',Catalogue:'Product catalogues',Order:'Purchase orders',Communication:'Communications',History:'WhatsApp activity',Reports:'Reports',Staff:'Staff roles',Audit:'Audit log'};
+const groups={Workspace:['Dashboard','Suppliers','Verified','Unverified','Restricted'],Procurement:['RFQ','Quotation','Catalogue','Order','Communication','History'],Administration:['Reports','Staff','Audit']};
+const paths=[
+'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+'M4 21V3h11v18M15 9h5v12M2 21h20M8 7h3M8 11h3M8 15h3',
+'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-2q0-5 8-5l3 1M15 18l2 2 5-6',
+'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-2q0-5 8-5l3 1M18 13v4m0 3v1',
+'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M6 6l12 12',
+'M5 3h10l4 4v14H5zM9 10h6M9 14h6M9 18h3',
+'M4 5h16v14H4zM8 10h2v3H8l2-4M14 10h2v3h-2l2-4',
+'M3 4l9 2 9-2v15l-9 2-9-2zM12 6v15',
+'M2 4h3l3 12h11l3-9H6M9 20h1M18 20h1',
+'M3 4h18v13H9l-6 4zM7 9h10M7 13h6',
+'M3 12a9 9 0 1 1 4 7l-4 2 1-5zM12 7v5l3 2',
+'M4 3v18h17M9 16v-5M14 16V5M19 16V9',
+'M12 3l8 3v6q0 6-8 10-8-4-8-10V6zM8 12l3 3 5-6',
+'M4 6v5h5M4 11a9 9 0 1 1 2 7M12 7v6l4 2'];
+const icon=k=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[Object.keys(names).indexOf(k)]}"/></svg>`;
+$('nav').innerHTML=Object.entries(groups).map(([g,keys])=>'<strong>'+g+'</strong>'+keys.map(k=>`<a href="#${k}">${icon(k)}${names[k]}</a>`).join('')).join('');
+let view,page,rows,stages,serial=0;
+async function api(params,body){
+ const r=await fetch('/api/procurement?'+new URLSearchParams(params),{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+ if(r.status===401||r.status===403){$('editor').close();$('identity').textContent='';throw Error('Sign in as an administrator on the Solvanta preview deployment.');}
+ const data=await r.json();
+ if(!r.ok)throw Error(data.error||'Request failed');
+ return data;
+}
+const headings={company_name:'Supplier',contact_name:'Name',phone_e164:'Phone',product_category:'Category',procurement_status:'Status',general_email:'Company email',recorded:'Updated (UTC)',kind:'Type',state:'Status',title:'Subject',revision:'Version',created_at:'Time (UTC)',date:'Due / valid until'};
+const columns={
+ Suppliers:['company_name','country','product_category','procurement_status','general_email'],
+ Staff:['email','role','active'],Reports:['kind','state','records','suppliers'],
+ Verified:['contact_name','company_name','job_title','email','phone_e164'],Restricted:['company_name','contact_name','job_title'],
+ History:['company_name','created_at','direction','message_type'],
+ Audit:['title','company_name','kind','revision','email','recorded'],
+ Dashboard:['title','company_name','kind','state','recorded'],
+ Quotation:['title','company_name','price','currency','quantity','date','state'],
+ Order:['title','company_name','price','currency','quantity','state'],
+ RFQ:['title','company_name','quantity','date','state'],
+ Catalogue:['title','company_name','link','state'],Communication:['title','company_name','channel','recorded','state']
+};
+columns.Unverified=columns.Verified;
+function cell(r,k){
+ if(k==='active')return r.active?'Active':'Inactive';
+ if(k==='link'&&/^https:\/\//i.test(r.link))return `<a target="_blank" rel="noopener noreferrer" href="${esc(r.link)}">Open ↗</a>`;
+ const value=esc(r[k]??'—');
+ return ['state','procurement_status','role'].includes(k)?'<span class="tag">'+value+'</span>':value;
+}
+async function load(){
+ const ticket=++serial;
+ for(const id of ['stats','shortcuts','actions','pager','content'])$(id).replaceChildren();
+ $('title').textContent=names[view];
+ $('heading').textContent=({Dashboard:'Recent procurement activity',Reports:'Pipeline by status',Audit:'Record revisions',Communication:'Drafts and internal notes',History:'Verified contacts · message metadata'})[view]||names[view];
+ $('content').textContent='Loading…';
+ try{
+ const data=await api({view,page,q:$('query').value});
+ if(ticket!==serial)return;
+ stages=data.stages;
+ rows=data.rows.map(r=>({...r,...JSON.parse(r.details||'{}')}));
+ $('identity').textContent=data.user;
+ if(data.stats)$('stats').innerHTML=Object.entries(data.stats).map(([k,n])=>`<a href="#${k}">${icon(k)}${({Suppliers:'Total suppliers',RFQ:'Active RFQs',Quotation:'Active quotations'})[k]||names[k]}<b>${n}</b></a>`).join('');
+ if(view==='Dashboard')$('shortcuts').innerHTML=['Quotation','Catalogue','Order','Communication'].map(k=>`<button data-new="${k}">${icon(k)}${({Quotation:'Log quotation',Catalogue:'Add catalogue',Order:'Draft order',Communication:'Write draft'})[k]}</button>`).join('');
+ if(stages[view]||view==='Dashboard')$('actions').innerHTML=`<button class="primary" data-new="${view==='Dashboard'?'RFQ':view}">＋ New ${view==='Dashboard'?'RFQ':view}</button>`;
+ if(['Suppliers','Staff','Verified','Unverified','Restricted'].includes(view))$('actions').innerHTML=`<a class="btn" href="/admin#${view==='Staff'?'staff':'suppliers'}Tab">Manage in admin ↗</a>`;
+ if(view==='Reports'&&rows.length)$('actions').innerHTML='<button id="download">Export CSV</button>';
+ const keys=columns[view],editable=!!rows[0]?.details;
+ $('content').innerHTML=rows.length?`<table><thead><tr>${keys.map(k=>'<th>'+(headings[k]||k.replaceAll('_',' ')).replace(/^./,s=>s.toUpperCase())+'</th>').join('')}${editable?'<th>Details</th>':''}</tr></thead><tbody>${rows.map((r,i)=>'<tr>'+keys.map(k=>'<td>'+cell(r,k)+'</td>').join('')+(editable?'<td><button data-row="'+i+'">'+(view==='Audit'?'View':'Open')+'</button></td>':'')+'</tr>').join('')}</tbody></table>`:`<div class="empty">${view==='Dashboard'&&!$('query').value?'No activity yet. Create an RFQ or log a quotation to get started.':'No matching records.'}</div>`;
+ $('pager').innerHTML=`${data.total} records · Page ${page} ${page>1?'<button id="prev">Previous</button>':''}${data.total>page*25?'<button id="next">Next</button>':''}`;
+ }catch(e){if(ticket===serial)$('content').innerHTML='<div class="empty">'+esc(e.message)+' <a href="/admin">Logistics admin →</a></div>';}
+}
+const fields={
+ RFQ:['quantity','unit','date','terms'],Quotation:['quantity','unit','price','currency','freight','moq','lead','date','terms'],
+ Catalogue:['link'],Order:['quantity','unit','price','currency','freight','date','terms'],Communication:['channel']};
+const labels={title:'Product or subject',quantity:'Quantity',unit:'Unit of measure',price:'Unit price',date:'Deadline / validity',freight:'Freight cost',lead:'Lead time',moq:'Minimum order',terms:'Delivery and payment terms',link:'Catalogue URL (HTTPS)',reference:'Related reference',notes:'Notes / specifications',state:'Status',currency:'Currency',channel:'Channel'};
+function edit(kind,r={}){
+ const d=$('editor'),locked=view==='Audit';
+ const choices={state:stages[kind],currency:['USD','GBP','EUR','CNY','CAD'],channel:['Email','WhatsApp','Meeting','Phone']};
+ const field=k=>{
+ const required=['title','quantity','unit','price','link'].includes(k)||(kind==='Communication'&&k==='notes');
+ const attrs='name="'+k+'" '+(required?'required':'')+(locked?' disabled':'');
+ const el=choices[k]?`<select ${attrs}>${choices[k].map(o=>'<option '+(o===r[k]?'selected':'')+'>'+o+'</option>').join('')}</select>`:k==='notes'?`<textarea ${attrs} maxlength="4000">${esc(r[k])}</textarea>`:`<input ${attrs} type="${k==='date'?'date':k==='link'?'url':'text'}" maxlength="${k==='link'?1500:150}" value="${esc(r[k])}">`;
+ return `<label class="${['notes','link','terms'].includes(k)?'wide':''}">${labels[k]}${required?' *':''}${el}</label>`;
+ };
+ d.innerHTML=`<div class="line"><h2 id="dialogTitle">${kind} · ${r.id?'v'+r.revision:'New'}</h2><button id="close">Close</button></div><p>Internal preview only. Nothing will be sent or paid.</p><form id="record"><div class="fields">${r.id?'<b class="wide">'+esc(r.company_name)+'</b><span class="wide">ID '+esc(r.id)+'</span>':'<label class="wide">Find supplier<input id="lookup" type="search" placeholder="Search by company"></label><label class="wide">Supplier *<select required name="supplier_id" id="options"></select></label>'}${['title','state',...fields[kind],'reference','notes'].map(field).join('')}</div><p role="alert" id="error"></p>${locked?'':'<button class="primary">Save record</button>'}</form>`;
+ $('close').onclick=()=>d.close();
+ d.showModal();
+ const form=$('record');
+ if(!r.id){
+ const input=$('lookup'),options=$('options');
+ let timer,version=0;
+ async function find(){
+ const v=++version;
+ options.innerHTML='<option value="">Searching…</option>';
+ try{const data=await api({view:'Suppliers',q:input.value});
+ if(v===version)options.innerHTML='<option value="">'+(data.total?'Select supplier ('+data.rows.length+' of '+data.total+')':'No suppliers found')+'</option>'+data.rows.map(s=>`<option value="${esc(s.id)}">${esc(s.company_name)} · ${esc(s.country)}</option>`).join('');
+ }catch(e){options.innerHTML='<option value="">Search failed</option>';}
+ }
+ input.oninput=()=>{version++;options.replaceChildren();clearTimeout(timer);timer=setTimeout(find,250);};find();
+ }
+ form.onsubmit=async e=>{
+ e.preventDefault();if(locked)return;
+ const btn=form.querySelector('button');btn.disabled=true;
+ try{await api({},{kind,id:r.id,revision:r.revision,supplier_id:r.supplier_id,...Object.fromEntries(new FormData(form))});d.close();page=1;$('query').value='';load();}
+ catch(err){form.querySelector('#error').textContent=err.message;btn.disabled=false;}
+ };
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.new)edit(b.dataset.new);
+ if(b.dataset.row!==undefined){const r=rows[b.dataset.row];edit(r.kind,r);}
+ if(['next','prev'].includes(b.id)){page+=b.id==='next'?1:-1;load();}
+ if(b.id==='download'){
+ const a=document.createElement('a'),keys=columns.Reports;
+ a.href=URL.createObjectURL(new Blob([[keys,...rows.map(r=>keys.map(k=>r[k]))].map(line=>line.join(',')).join('\r\n')],{type:'text/csv'}));
+ a.download='solvanta-pipeline.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ }
+});
+$('search').onsubmit=e=>{e.preventDefault();page=1;load();};
+$('exit').onclick=async()=>{try{const r=await fetch('/api/auth/logout',{method:'POST'});if(!r.ok)throw Error();location.replace('/admin');}catch{alert('Sign out failed. Please retry.');}};
+function route(){
+ $('editor').close();view=location.hash.slice(1);if(!Object.hasOwn(names,view))view='Dashboard';
+ document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+view));
+ page=1;$('query').value='';load();
+}
+window.onhashchange=route;
+window.onpageshow=e=>{if(e.persisted)location.reload();};
+route();
