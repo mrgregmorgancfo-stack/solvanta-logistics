@@ -117,3 +117,26 @@ test('staff password login, session, admin-only provider probe and logout',async
  assert.equal((await req('desk',{action:'dispatch'},cookie)).status,200);
  assert.match((await req('auth/logout',{},cookie)).headers.get('set-cookie'),/Max-Age=0/i)
 });
+const entry='https://platform-preview.solvanta-logistics.pages.dev';
+const hit=(path,body,cookie='')=>onRequest({env,request:new Request(entry+'/api/'+path,{method:body?'POST':'GET',headers:{Origin:entry,Cookie:cookie,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})});
+const fixture={email:'partner@example.invalid',password:'Example only, 1234'};
+const login=async()=>{let r=await hit('partner/login',fixture);assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]};
+test('supplier logout invalidates server session',async()=>{
+ db.exec('UPDATE preview_supplier_access SET disabled=0');
+ const c=await login();assert.equal((await hit('partner/logout',{},c)).status,200);
+ assert.equal((await hit('partner/me',null,c)).status,401)
+});
+test('expired supplier session cannot access shared RFQs',async()=>{
+ const c=await login();db.exec('UPDATE preview_supplier_access SET expires=0');
+ assert.equal((await hit('partner/board',null,c)).status,401)
+});
+test('supplier cannot access dispatch, provider diagnostics or Zoho action',async()=>{
+ const c=await login();for(const action of ['dispatch','probe','draft'])assert.equal((await hit('desk',{action},c)).status,403)
+});
+test('supplier disabled after login loses access immediately',async()=>{
+ const c=await login();db.exec('UPDATE preview_supplier_access SET disabled=1');
+ assert.equal((await hit('partner/me',null,c)).status,401)
+});
+test('suspended administrator denied dashboard',async()=>{
+ db.exec("UPDATE staff_users SET active=0 WHERE id='a'");assert.equal((await call('Dashboard')).status,401)
+});
