@@ -1106,112 +1106,15 @@ button,input,select,textarea { font:inherit; }
 </style>
 
 
-</head>
+<meta name="robots" content="noindex"><link rel="stylesheet" href="/network.css"></head>
 
-<body>
-
-<aside style="background:#09182d;color:white;padding:9px;text-align:center;font-size:14px">Platform preview &nbsp; · &nbsp; <a style="color:#e4ca83" href="/freight">Customer desk</a> &nbsp; · &nbsp; <a style="color:#e4ca83" href="/supplier-login">Supplier access</a> &nbsp; · &nbsp; <a style="color:#e4ca83" href="/admin">Staff sign in</a></aside><header class="site-header">
-  <div class="container">
-    <nav class="navbar" aria-label="Main navigation">
-
-      <a class="brand" href="#home" aria-label="Solvanta Logistics home">
-        <span class="brand-mark" aria-hidden="true">S</span>
-        <span>
-          <span class="brand-name">SOLVANTA LOGISTICS</span>
-          <span class="brand-tagline">Your World. Our Network.</span>
-        </span>
-      </a>
-
-      <button class="menu-toggle" id="menuToggle" type="button"
-        aria-label="Open navigation menu" aria-expanded="false"
-        aria-controls="navLinks">☰</button>
-
-      <ul class="nav-links" id="navLinks">
-        <li><a href="index.html#home">Home</a></li>
-        <li><a href="about.html">About Us</a></li>
-        <li><a href="commercial.html">Trading &amp; Supply</a></li>
-        <li><a href="services.html">Logistics</a></li>
-        <li><a href="index.html#tracking">Track Shipment</a></li>
-        <li><a href="index.html#contact">Contact</a></li>
-        <li><a class="nav-cta" href="/freight">Freight Desk</a></li>
-      </ul>
-
-    </nav>
-  </div>
-</header>
-
-<main>
-
-<!-- HERO -->
-
-<section class="hero" id="home">
-  <div class="container">
-    <div class="hero-content">
-
-      <div class="eyebrow">
-        International Trading • General Merchandise • Logistics
-      </div>
-
-      <h1>
-        Global Commerce.<br>
-        <span>Connected Possibilities.</span>
-      </h1>
-
-      <p>
-        Solvanta connects businesses with a broad range of general
-        merchandise, consumer goods, household products, electronics,
-        office supplies and selected industrial products, supported
-        by supplier sourcing, wholesale procurement and international
-        logistics coordination.
-      </p>
-
-      <div class="hero-actions">
-        <a class="btn" href="/freight">Get a freight estimate →</a>
-        <a class="btn btn-light" href="/supplier-login">Supplier portal</a>
-      </div>
-
-      <p class="hero-note">
-        General merchandise distribution, wholesale sourcing and
-        logistics coordination for business requirements.
-      </p>
-
-    </div>
-  </div>
-</section>
+<body><div class="svbar"><div><a href="/" class="svbrand"><svg width="42" height="42" viewBox="0 0 44 44" aria-hidden="true"><path d="M1 23 23 1H43L22 22H10L26 6M43 21 21 43H1L22 22H34L18 38" fill="#c9a34a"/></svg><span>SOLVANTA<small>LOGISTICS</small></span></a>
+<button id="svmenu" aria-expanded="false" aria-controls="svlinks" onclick="this.setAttribute('aria-expanded',document.getElementById('svlinks').classList.toggle('opened'))">Menu ☰</button>
+<div id="svlinks"><a href="/services">Logistics</a><a href="/commercial">Trading</a><a href="/about">About</a><a href="/#tracking">Track freight</a><a href="/supplier-login">Suppliers</a><a href="/#contact">Contact</a><a class="svgo" href="/desk">Customer desk ↗</a></div></div></div><main><div class="svhero" id="home" style="--photo:url(/images/ocean-freight.jpg)"><div><small>Solvanta Logistics &nbsp; / &nbsp; Preview</small><h1>Your world.<br><em>Our network.</em></h1><p>Source products, arrange storage and move freight from supplier to destination with one logistics team.</p><a class="svgo" href="/desk">Plan a shipment ↗</a><a href="/#tracking">Track a shipment →</a></div></div><div class="svrail"><a href="/commercial">01 &nbsp; Sourcing</a><a href="/services#temperature-storage">02 &nbsp; Storage</a><a href="/services#all-services">03 &nbsp; Transport</a><a href="/desk">04 &nbsp; Bookings</a></div>
 
 <!-- BUSINESS CAPABILITIES -->
 
-<section class="intro-band" aria-label="Solvanta business capabilities">
-  <div class="container">
-    <div class="intro-grid">
 
-      <div class="intro-item">
-        <span class="intro-symbol">◇</span>
-        <div>
-          <strong>General Merchandise Supply</strong>
-          <small>Consumer goods, household items and business supplies</small>
-        </div>
-      </div>
-
-      <div class="intro-item">
-        <span class="intro-symbol">◎</span>
-        <div>
-          <strong>International Sourcing</strong>
-          <small>Supplier discovery and procurement enquiries</small>
-        </div>
-      </div>
-
-      <div class="intro-item">
-        <span class="intro-symbol">↗</span>
-        <div>
-          <strong>Logistics Coordination</strong>
-          <small>Freight, storage and delivery arrangements</small>
-        </div>
-      </div>
-
-    </div>
-  </div>
-</section>
 
 <!-- COMPANY INTRODUCTION -->
 
@@ -2097,7 +2000,7 @@ button,input,select,textarea { font:inherit; }
   </div>
 </section>
 
-</main>
+</main><div class="svfoot"><strong>Solvanta Logistics · Preview</strong><a href="/desk">Customer desk</a><a href="/supplier-login">Supplier access</a><a href="/suppliers">Procurement</a><a href="/admin">Staff sign in</a><a href="/privacy">Privacy</a></div>
 
 <!-- FOOTER -->
 
@@ -2157,7 +2060,7 @@ button,input,select,textarea { font:inherit; }
 <!-- WHATSAPP -->
 
 <a class="whatsapp-float"
-  href="https://wa.me/19713615379?text=Hello%20Solvanta%20Logistics%2C%20I%20would%20like%20to%20make%20a%20business%20enquiry."
+  href="/#contact"
   target="_blank"
   rel="noopener noreferrer"
   aria-label="Contact Solvanta Logistics on WhatsApp">
@@ -2200,33 +2103,7 @@ button,input,select,textarea { font:inherit; }
 document.getElementById("currentYear").textContent =
   new Date().getFullYear();
 
-/* MOBILE NAVIGATION */
 
-const menuToggle = document.getElementById("menuToggle");
-const navLinks = document.getElementById("navLinks");
-
-menuToggle.addEventListener("click", function() {
-  const isOpen = navLinks.classList.toggle("is-open");
-
-  menuToggle.setAttribute("aria-expanded", String(isOpen));
-  menuToggle.setAttribute(
-    "aria-label",
-    isOpen ? "Close navigation menu" : "Open navigation menu"
-  );
-
-  menuToggle.textContent = isOpen ? "✕" : "☰";
-});
-
-navLinks.querySelectorAll("a").forEach(function(link) {
-  link.addEventListener("click", function() {
-    navLinks.classList.remove("is-open");
-    menuToggle.setAttribute("aria-expanded", "false");
-    menuToggle.setAttribute("aria-label", "Open navigation menu");
-    menuToggle.textContent = "☰";
-  });
-});
-
-/* GOOGLE TRANSLATION */
 
 (function() {
   const languageSelect = document.getElementById("solvanta-language");

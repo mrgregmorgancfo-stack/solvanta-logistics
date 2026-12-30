@@ -433,6 +433,11 @@ export async function onRequest(context) {
     return partner(request,env.DB,path.slice(8),{getAdmin:()=>getSession(request,env),hashPassword,verifyPassword});
   }
 
+  if(path==="desk"){
+    const {desk}=await import("../lib/desk.js");
+    return desk(request,env.DB,{hashPassword,verifyPassword,getAdmin:()=>getSession(request,env)});
+  }
+
   // HEALTH CHECK
 
   if (path === "health" && method === "GET") {

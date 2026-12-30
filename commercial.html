@@ -582,65 +582,11 @@ footer a:hover {
   }
 }
 </style>
-</head>
+<meta name="robots" content="noindex"><link rel="stylesheet" href="/network.css"></head>
 
-<body>
-
-<header>
-  <div class="container navbar">
-
-    <a href="index.html" class="logo">
-      SOLVANTA
-      <span>LOGISTICS</span>
-    </a>
-
-    <button class="menu-toggle"
-      aria-label="Open navigation"
-      aria-expanded="false"
-      onclick="toggleMenu()">☰</button>
-
-    <nav class="nav-links" id="navLinks">
-      <a href="index.html">Home</a>
-      <a href="about.html">About Us</a>
-      <a href="services.html">Services</a>
-      <a href="commercial.html" class="active">Commercial Operations</a>
-      <a href="index.html#track">Track Shipment</a>
-      <a href="index.html#contact" class="nav-quote">Get a Quote</a>
-    </nav>
-
-  </div>
-</header>
-
-<main>
-
-<!-- HERO -->
-
-<section class="hero">
-  <div class="container">
-    <div class="hero-content">
-
-      <div class="eyebrow">Solvanta Logistics | Commercial Operations</div>
-
-      <h1>Sourcing Products. Supporting Supply. Connecting Markets.</h1>
-
-      <p>
-        We support businesses with product sourcing,
-        wholesale procurement, commercial supply and
-        distribution opportunities through supplier
-        relationships and coordinated business arrangements.
-      </p>
-
-      <a href="#enquiries" class="btn btn-gold">
-        Make a Commercial Enquiry
-      </a>
-
-      <a href="#activities" class="btn btn-outline">
-        Explore Our Activities
-      </a>
-
-    </div>
-  </div>
-</section>
+<body><div class="svbar"><div><a href="/" class="svbrand"><svg width="42" height="42" viewBox="0 0 44 44" aria-hidden="true"><path d="M1 23 23 1H43L22 22H10L26 6M43 21 21 43H1L22 22H34L18 38" fill="#c9a34a"/></svg><span>SOLVANTA<small>LOGISTICS</small></span></a>
+<button id="svmenu" aria-expanded="false" aria-controls="svlinks" onclick="this.setAttribute('aria-expanded',document.getElementById('svlinks').classList.toggle('opened'))">Menu ☰</button>
+<div id="svlinks"><a href="/services">Logistics</a><a href="/commercial">Trading</a><a href="/about">About</a><a href="/#tracking">Track freight</a><a href="/supplier-login">Suppliers</a><a href="/#contact">Contact</a><a class="svgo" href="/desk">Customer desk ↗</a></div></div></div><main><div class="svhero" id="home" style="--photo:url(/images/commercial-sourcing.jpg)"><div><small>Solvanta Logistics &nbsp; / &nbsp; Preview</small><h1>The right goods.<br><em>The right partners.</em></h1><p>Share your specifications, compare supply options and coordinate delivery with our commercial team.</p><a class="svgo" href="#activities">Explore sourcing ↗</a><a href="/#tracking">Track a shipment →</a></div></div><div class="svrail"><a href="/commercial">01 &nbsp; Sourcing</a><a href="/services#temperature-storage">02 &nbsp; Storage</a><a href="/services#all-services">03 &nbsp; Transport</a><a href="/desk">04 &nbsp; Bookings</a></div>
 
 <!-- INTRODUCTION -->
 
@@ -1026,7 +972,7 @@ footer a:hover {
   </div>
 </section>
 
-</main>
+</main><div class="svfoot"><strong>Solvanta Logistics · Preview</strong><a href="/desk">Customer desk</a><a href="/supplier-login">Supplier access</a><a href="/suppliers">Procurement</a><a href="/admin">Staff sign in</a><a href="/privacy">Privacy</a></div>
 
 <!-- FOOTER -->
 
@@ -1086,33 +1032,12 @@ footer a:hover {
 </footer>
 
 <a class="whatsapp"
-   href="https://wa.me/19713615379"
+   href="/#contact"
    target="_blank"
    rel="noopener"
    aria-label="Contact Solvanta Logistics on WhatsApp">W</a>
 
-<script>
-function toggleMenu() {
-  const menu = document.getElementById("navLinks");
-  const button = document.querySelector(".menu-toggle");
 
-  menu.classList.toggle("show");
-
-  button.setAttribute(
-    "aria-expanded",
-    menu.classList.contains("show")
-  );
-}
-
-document.querySelectorAll(".nav-links a").forEach(link => {
-  link.addEventListener("click", () => {
-    document.getElementById("navLinks").classList.remove("show");
-
-    document.querySelector(".menu-toggle")
-      .setAttribute("aria-expanded", "false");
-  });
-});
-</script>
 
 
 <script>
