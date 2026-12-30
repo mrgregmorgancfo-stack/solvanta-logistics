@@ -57,3 +57,14 @@ textarea{min-height:100px}#error{color:#a12923}
 .partner label:not([hidden]){display:block;margin:18px 0}
 .partner p{color:#50637c}
 .partner #notice{font-weight:600}
+.partner.signed>article,.partner #workspace{width:92%;max-width:1100px;margin:24px auto;padding:20px}
+.partner.signed>article{border-left:5px solid #c6a45a}
+.partner #profile button{float:right}
+.partner #workspace{padding:0}
+.partner #tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:18px 0}
+.partner #tabs button{padding:18px;text-align:left}
+.partner #tabs b{float:right}
+.partner #tabs [aria-pressed=true]{background:#12365e;color:white}
+.partner #records article,#upload{width:100%;max-width:none;margin:14px 0;background:white;padding:24px;border-radius:12px}
+.partner summary{cursor:pointer;color:#165e91;font-weight:700}
+#incoming{overflow-wrap:anywhere}

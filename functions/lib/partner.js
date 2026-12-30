@@ -12,6 +12,13 @@ export async function partner(request,db,action,{getAdmin,hashPassword,verifyPas
  try {
   const now=Math.floor(Date.now()/1000);
   const current=request.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-solvanta_partner=([a-f0-9-]{72})(?:;|$)/)?.[1];
+  if(['board','quote','upload','file','inbox','admin-file'].includes(action)){
+    const admin=['inbox','admin-file'].includes(action);
+    const actor=admin?await getAdmin():current&&await db.prepare('SELECT a.email,a.supplier_id'+eligible+' AND a.session_hash=? AND a.expires>?').bind(await hash(current),now).first();
+    if(!actor||(admin&&actor.role!=='admin'))return deny(401);
+    const {exchange}=await import('./exchange.js');
+    return await exchange(request,db,action,actor,response);
+  }
   if(action==='me'&&request.method==='GET'){
     if(!current)return deny(401);
     const row=await db.prepare('SELECT a.email,s.company_name,s.country,s.product_category'+eligible+' AND a.session_hash=? AND a.expires>?').bind(await hash(current),now).first();

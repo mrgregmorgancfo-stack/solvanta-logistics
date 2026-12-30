@@ -64,6 +64,7 @@ async function load(){
  if(view==='Dashboard')$('shortcuts').innerHTML=['Quotation','Catalogue','Order','Communication'].map(k=>`<button data-new="${k}">${icon(k)}${({Quotation:'Log quotation',Catalogue:'Add catalogue',Order:'Draft order',Communication:'Write draft'})[k]}</button>`).join('');
  if(stages[view]||view==='Dashboard')$('actions').innerHTML=`<button class="primary" data-new="${view==='Dashboard'?'RFQ':view}">＋ New ${view==='Dashboard'?'RFQ':view}</button>`;
  if(['Suppliers','Staff','Verified','Unverified','Restricted'].includes(view))$('actions').innerHTML=`<a class="btn" href="/admin#${view==='Staff'?'staff':'suppliers'}Tab">Manage in admin ↗</a>`;
+ if(['Dashboard','Quotation','Catalogue'].includes(view))$('actions').innerHTML+='<button id="inbox">Supplier submissions</button>';
  if(view==='Verified')$('actions').innerHTML+='<button id="access">Supplier access</button>';
  if(view==='Reports'&&rows.length)$('actions').innerHTML='<button id="download">Export CSV</button>';
  const keys=columns[view],editable=!!rows[0]?.details;
@@ -72,9 +73,9 @@ async function load(){
  }catch(e){if(ticket===serial)$('content').innerHTML='<div class="empty">'+esc(e.message)+' <a href="/admin">Logistics admin →</a></div>';}
 }
 const fields={
- RFQ:['quantity','unit','date','terms'],Quotation:['quantity','unit','price','currency','freight','moq','lead','date','terms'],
- Catalogue:['link'],Order:['quantity','unit','price','currency','freight','date','terms'],Communication:['channel']};
-const labels={title:'Product or subject',quantity:'Quantity',unit:'Unit of measure',price:'Unit price',date:'Deadline / validity',freight:'Freight cost',lead:'Lead time',moq:'Minimum order',terms:'Delivery and payment terms',link:'Catalogue URL (HTTPS)',reference:'Related reference',notes:'Notes / specifications',state:'Status',currency:'Currency',channel:'Channel'};
+ RFQ:['quantity','unit','date','terms','specification'],Quotation:['quantity','unit','price','currency','freight','moq','lead','date','terms'],
+ Catalogue:['link'],Order:['quantity','unit','price','currency','freight','date','terms','specification'],Communication:['channel']};
+const labels={specification:'Supplier specifications',title:'Product or subject',quantity:'Quantity',unit:'Unit of measure',price:'Unit price',date:'Deadline / validity',freight:'Freight cost',lead:'Lead time',moq:'Minimum order',terms:'Delivery and payment terms',link:'Catalogue URL (HTTPS)',reference:'Related reference',notes:'Internal notes',state:'Status',currency:'Currency',channel:'Channel'};
 function edit(kind,r={}){
  const d=$('editor'),locked=view==='Audit';
  const choices={state:stages[kind],currency:['USD','GBP','EUR','CNY','CAD'],channel:['Email','WhatsApp','Meeting','Phone']};
@@ -84,7 +85,7 @@ function edit(kind,r={}){
  const el=choices[k]?`<select ${attrs}>${choices[k].map(o=>'<option '+(o===r[k]?'selected':'')+'>'+o+'</option>').join('')}</select>`:k==='notes'?`<textarea ${attrs} maxlength="4000">${esc(r[k])}</textarea>`:`<input ${attrs} type="${k==='date'?'date':k==='link'?'url':'text'}" maxlength="${k==='link'?1500:150}" value="${esc(r[k])}">`;
  return `<label class="${['notes','link','terms'].includes(k)?'wide':''}">${labels[k]}${required?' *':''}${el}</label>`;
  };
- d.innerHTML=`<div class="line"><h2 id="dialogTitle">${kind} · ${r.id?'v'+r.revision:'New'}</h2><button id="close">Close</button></div><p>Internal preview only. Nothing will be sent or paid.</p><form id="record"><div class="fields">${r.id?'<b class="wide">'+esc(r.company_name)+'</b><span class="wide">ID '+esc(r.id)+'</span>':'<label class="wide">Find supplier<input id="lookup" type="search" placeholder="Search by company"></label><label class="wide">Supplier *<select required name="supplier_id" id="options"></select></label>'}${['title','state',...fields[kind],'reference','notes'].map(field).join('')}</div><p role="alert" id="error"></p>${locked?'':'<button class="primary">Save record</button>'}</form>`;
+ d.innerHTML=`<div class="line"><h2 id="dialogTitle">${kind} · ${r.id?'v'+r.revision:'New'}</h2><button id="close">Close</button></div><p>Shared RFQ and Shared order publish to this supplier in preview. Notes remain private. No email or payment.</p><form id="record"><div class="fields">${r.id?'<b class="wide">'+esc(r.company_name)+'</b><span class="wide">ID '+esc(r.id)+'</span>':'<label class="wide">Find supplier<input id="lookup" type="search" placeholder="Search by company"></label><label class="wide">Supplier *<select required name="supplier_id" id="options"></select></label>'}${['title','state',...fields[kind],'reference','notes'].map(field).join('')}</div><p role="alert" id="error"></p>${locked?'':'<button class="primary">Save record</button>'}</form>`;
  $('close').onclick=()=>d.close();
  d.showModal();
  const form=$('record');
@@ -156,4 +157,18 @@ document.addEventListener('click',e=>{
     }else notice.textContent='Any matching login has been disabled.';
   }catch{notice.textContent='Request declined. Check the supplier ID, approval, linked email and current access.';}
  };
+});
+document.addEventListener('click',async e=>{
+ if(e.target.id!=='inbox')return;
+ const d=$('editor');
+ d.innerHTML='<div class="line"><h2 id="dialogTitle">Supplier submissions</h2><button id="close">Close</button></div><div id="incoming">Loading…</div>';
+ $('close').onclick=()=>d.close();
+ const incoming=$('incoming');d.showModal();
+ try{
+  const r=await fetch('/api/partner/inbox',{cache:'no-store'});
+  if(!r.ok)throw Error();
+  incoming.innerHTML=(await r.json()).items.map(x=>`<hr><b>${esc(x.company_name)} · ${esc(x.title)}</b><p>${esc(x.author)} · ${esc(x.created)} UTC</p>${x.rfq?
+   `RFQ ${esc(x.rfq)} v${esc(x.revision)}<p>${esc(x.currency)} ${esc(x.price)} per unit · Freight ${esc(x.freight)} · Lead time ${esc(x.lead)}</p>${esc(x.terms)}`:
+   `<a href="/api/partner/admin-file?id=${encodeURIComponent(x.id)}">Download supplier PDF</a>`}`).join('')||'No submissions yet.';
+ }catch{incoming.textContent='Cannot load submissions. Check your administrator session.';}
 });

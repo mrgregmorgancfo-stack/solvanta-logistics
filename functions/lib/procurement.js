@@ -1,8 +1,8 @@
 const stages = {
-  RFQ:['Draft','Open','Closed'],
+  RFQ:['Draft','Open','Shared RFQ','Closed'],
   Quotation:['Received','Reviewing','Archived'],
   Catalogue:['Current','Archived'],
-  Order:['Draft','In review','Cancelled'],
+  Order:['Draft','In review','Shared order','Cancelled'],
   Communication:['Draft','Internal note','Archived']
 };
 const reply = (data,status=200) => Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -21,7 +21,7 @@ async function save(request,db,user,url) {
   if(!supplier || !title || title.length>160) return fail('Supplier and title required');
   if(!await db.prepare('SELECT id FROM suppliers WHERE id=?').bind(supplier).first()) return fail('Unknown supplier');
   const d={};
-  for(const key of ['notes','date','quantity','unit','price','currency','freight','terms','moq','lead','link','channel','reference']){
+  for(const key of ['specification','notes','date','quantity','unit','price','currency','freight','terms','moq','lead','link','channel','reference']){
     const value=str(b[key]);
     if(value.length>(key==='notes'?4000:key==='link'?1500:150)) return fail('Field too long');
     if(value) d[key]=value;
