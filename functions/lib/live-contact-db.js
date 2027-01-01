@@ -14,7 +14,7 @@ export function liveContactDb(db){
  // Used only by the administrator-only contact directory and its summaries.
  return {prepare(sql){return db.prepare(sql.replace(/\bFROM supplier_directory\b/g,'FROM live_contact_directory').replace(/\bFROM suppliers\b/g,'FROM live_contact_suppliers'));}};
 }
-export async function refreshLiveContacts(operations,contacts){
+async function refreshOnce(operations,contacts){
  const [directory,suppliers]=await Promise.all([
   operations.prepare('SELECT '+directoryColumns.join(',')+" FROM supplier_directory WHERE email IS NOT NULL AND trim(email)<>'' ORDER BY contact_id").all(),
   operations.prepare('SELECT '+supplierColumns.join(',')+" FROM suppliers WHERE general_email IS NOT NULL AND trim(general_email)<>'' ORDER BY id").all()
@@ -35,4 +35,11 @@ export async function refreshLiveContacts(operations,contacts){
  statements.push(contacts.prepare('INSERT INTO live_contact_projection_state(id,digest) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET digest=excluded.digest').bind(digest));
  // D1 batch is atomic; only reconstructible projections are replaced.
  await contacts.batch(statements);
+}
+
+// Reconciliation may encounter a temporary D1 failure. Retry the same atomic
+// operation once while keeping the contact API closed if both attempts fail.
+export async function refreshLiveContacts(operations,contacts){
+ try{return await refreshOnce(operations,contacts);}
+ catch{ return await refreshOnce(operations,contacts); }
 }
