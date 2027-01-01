@@ -616,7 +616,11 @@ export async function onRequest(context) {
       try{
         const view=url.searchParams.get("view")||"Dashboard";
         if(method==="GET"&&!url.searchParams.get("format")&&["AllContacts","Dashboard","Reports","Verified","Unverified","Restricted"].includes(view))await refreshLiveContacts(env.DB,env.CONTACTS_DB);
-      }catch{return fail("Contact data reconciliation unavailable.",503);}
+      }catch(error){
+        const stage=["source-read","projection-read","projection-write","projection-verify"].includes(error?.stage)?error.stage:"unknown";
+        console.warn("Contact reconciliation failed",stage);
+        return fail("Contact data reconciliation unavailable ("+stage+").",503);
+      }
       return procurement(request,env.DB,user,liveContactDb(env.CONTACTS_DB));
     }
     return procurement(request, env.DB, user);
