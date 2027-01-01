@@ -31,8 +31,8 @@ export const directorySql = `WITH raw AS (
   FROM normalized GROUP BY email
 )`;
 
-const fields = ['email','company_name','contact_name','job_title','country','product_category','phone_e164','status','evidence'];
-const labels = ['Email','Company','Contact name','Job title','Country','Product category','Phone','Status','Evidence'];
+const fields = ['email','provider','company_name','contact_name','job_title','country','product_category','phone_e164','status','evidence'];
+const labels = ['Email','Email provider / domain','Company','Contact name','Job title','Country','Product category','Phone','Status','Evidence'];
 const headers = {'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 const reply = (data,status=200) => Response.json(data,{status,headers});
 const size = 25;
@@ -47,8 +47,94 @@ const providerDomains = Object.freeze({
   aol:['aol.com','aim.com','aol.co.uk','aol.de','aol.fr'],
   proton:['proton.me','protonmail.com','protonmail.ch','pm.me'],
   qq:['qq.com','foxmail.com'],
-  netease:['163.com','126.com','yeah.net','vip.163.com','vip.126.com']
+  netease:['163.com','126.com','yeah.net','vip.163.com','vip.126.com','188.com'],
+  sina:['sina.com','sina.cn','vip.sina.com','sina.com.cn'],
+  sohu:['sohu.com','sogou.com'],
+  tom:['tom.com','vip.tom.com','163.net'],
+  '21cn':['21cn.com','vip.21cn.com'],
+  aliyun:['aliyun.com','aliyun.cn'],
+  '139mail':['139.com'],
+  '189mail':['189.cn'],
+  naver:['naver.com'],
+  daum:['daum.net','hanmail.net','kakao.com'],
+  nate:['nate.com','empas.com'],
+  docomo:['docomo.ne.jp'],
+  softbank:['softbank.ne.jp','i.softbank.jp','vodafone.ne.jp'],
+  au:['au.com','ezweb.ne.jp'],
+  nifty:['nifty.com','nifty.ne.jp'],
+  biglobe:['biglobe.ne.jp'],
+  ocn:['ocn.ne.jp'],
+  hinet:['hinet.net'],
+  pchome:['pchome.com.tw'],
+  gmx:['gmx.com','gmx.net','gmx.de','gmx.at','gmx.ch'],
+  mailcom:['mail.com','email.com','consultant.com','engineer.com','usa.com'],
+  webde:['web.de'],
+  tuta:['tuta.com','tutanota.com','tutanota.de','tutamail.com','tuta.io','keemail.me'],
+  zoho:['zoho.com','zohomail.com','zoho.eu','zohomail.eu','zoho.in'],
+  yandex:['yandex.com','yandex.ru','ya.ru','yandex.by','yandex.kz'],
+  mailru:['mail.ru','bk.ru','inbox.ru','list.ru','internet.ru'],
+  rambler:['rambler.ru','lenta.ru','autorambler.ru','myrambler.ru','ro.ru'],
+  fastmail:['fastmail.com','fastmail.fm','fastmail.net'],
+  hushmail:['hushmail.com','hush.com'],
+  comcast:['comcast.net','xfinity.com'],
+  att:['att.net','sbcglobal.net','bellsouth.net','pacbell.net','swbell.net'],
+  verizon:['verizon.net'],
+  bt:['btinternet.com','btopenworld.com'],
+  virgin:['virginmedia.com','ntlworld.com','blueyonder.co.uk'],
+  orange:['orange.fr','wanadoo.fr'],
+  laposte:['laposte.net'],
+  libero:['libero.it','inwind.it','iol.it'],
+  mailfence:['mailfence.com'],
+  disroot:['disroot.org']
 });
+
+
+// Recognized mailbox services. For custom domains display the actual email domain,
+// rather than guessing which company provides the underlying mail hosting.
+const providerLabels = Object.freeze({
+  gmail:'Gmail',yahoo:'Yahoo',hotmail:'Hotmail',outlook:'Outlook / Live / MSN',
+  icloud:'iCloud / Apple Mail',aol:'AOL',proton:'Proton Mail',qq:'QQ / Foxmail',
+  netease:'NetEase (163 / 126 Mail)',sina:'Sina Mail',sohu:'Sohu Mail',tom:'TOM Mail',
+  '21cn':'21CN Mail',aliyun:'Aliyun Mail','139mail':'139 Mail (China Mobile)',
+  '189mail':'189 Mail (China Telecom)',naver:'Naver',daum:'Daum / Hanmail / Kakao',
+  nate:'Nate',docomo:'NTT Docomo',softbank:'SoftBank',au:'au / EZweb',nifty:'Nifty',
+  biglobe:'BIGLOBE',ocn:'OCN',hinet:'HiNet',pchome:'PChome',gmx:'GMX',mailcom:'Mail.com',
+  webde:'WEB.DE',tuta:'Tuta / Tutanota',zoho:'Zoho Mail',yandex:'Yandex Mail',
+  mailru:'Mail.ru',rambler:'Rambler Mail',fastmail:'Fastmail',hushmail:'Hushmail',
+  comcast:'Comcast / Xfinity',att:'AT&T Mail',verizon:'Verizon Mail',bt:'BT Mail',
+  virgin:'Virgin Media',orange:'Orange / Wanadoo',laposte:'La Poste',libero:'Libero Mail',
+  mailfence:'Mailfence',disroot:'Disroot'
+});
+const providerAliases = Object.freeze({
+  gmail:['googlemail','google mail'],yahoo:['ymail','rocketmail'],outlook:['outlook','live','msn','microsoft'],
+  icloud:['icloud','apple','apple mail'],proton:['protonmail','proton mail'],qq:['qq','foxmail','tencent'],
+  netease:['netease','163','126','163 mail','126 mail','wangyi'],
+  daum:['daum','hanmail','kakao'],nate:['empas'],au:['ezweb'],tuta:['tutanota'],
+  mailru:['vk mail'],comcast:['xfinity'],orange:['wanadoo'],bt:['btinternet']
+});
+const providerChoices=Object.keys(providerDomains).map(id=>({
+  name:providerLabels[id], aliases:[id,...(providerAliases[id]||[])], domains:providerDomains[id]
+})).sort((a,b)=>a.name.localeCompare(b.name));
+const sqlLiteral=value=>"'"+value.replaceAll("'","''")+"'";
+const domainSql="CASE WHEN instr(email,'@')>0 THEN substr(email,instr(email,'@')+1) ELSE '' END";
+const providerCase='CASE '+providerChoices.map(p=>'WHEN domain IN ('+p.domains.map(sqlLiteral).join(',')+') THEN '+sqlLiteral(p.name)).join(' ')+" ELSE coalesce(nullif(domain,''),'Unknown domain') END";
+export const classifiedSql=directorySql+', email_domains AS (SELECT *, '+domainSql+' AS domain FROM directory), classified AS (SELECT *, '+providerCase+' AS provider FROM email_domains)';
+const orderBy=Object.freeze({
+  'email-asc':'email ASC','email-desc':'email DESC',
+  'provider-asc':'provider COLLATE NOCASE ASC, domain COLLATE NOCASE ASC, email ASC',
+  'provider-desc':'provider COLLATE NOCASE DESC, domain COLLATE NOCASE DESC, email ASC'
+});
+const isDomain=domain=>domain.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain);
+function providerFilter(value,predicates,args) {
+  const term=value.trim().toLowerCase().replace(/^@/,'');
+  if(!term)return;
+  if(term.length>253)throw new Error('Email provider search is too long');
+  // Exact brand/alias selections include all recognized domains of that brand.
+  const brand=providerChoices.find(p=>p.name.toLowerCase()===term||p.aliases.some(a=>a.toLowerCase()===term));
+  if(brand){predicates.push('domain IN (SELECT value FROM json_each(?))');args.push(JSON.stringify(brand.domains));}
+  else if(isDomain(term)){predicates.push('domain=?');args.push(term);}
+  else {predicates.push('(instr(lower(provider),?)>0 OR instr(domain,?)>0)');args.push(term,term);}
+}
 
 export function excludedDomains(params) {
   const providers=(params.get('excludeProviders')||'').split(',').map(v=>v.trim().toLowerCase()).filter(Boolean);
@@ -62,7 +148,7 @@ export function excludedDomains(params) {
   const custom=raw.toLowerCase().split(/[\s,;]+/).filter(Boolean).map(v=>v.replace(/^@/,''));
   if(custom.length>30) throw new Error('Enter up to 30 additional email domains');
   for(const domain of custom) {
-    if(domain.length>253||! /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain)) throw new Error('Enter valid email domains, e.g. mail.com');
+    if(!isDomain(domain)) throw new Error('Enter valid email domains, e.g. mail.com');
     domains.add(domain);
   }
   return [...domains].sort();
@@ -84,6 +170,7 @@ export function filters(params) {
     predicates.push("(CASE WHEN instr(email,'@')>0 THEN substr(email,instr(email,'@')+1) ELSE '' END) NOT IN (SELECT value FROM json_each(?))");
     args.push(JSON.stringify(exclusions));
   }
+  providerFilter(params.get('provider')||'',predicates,args);
   const q=(params.get('q')||'').trim().slice(0,150);
   if(q) {
     predicates.push('('+fields.map(f=>`instr(lower(coalesce(${f},'')),lower(?))>0`).join(' OR ')+')');
@@ -129,20 +216,28 @@ export async function allContacts(request,db,user,stages={}) {
   if(user?.role!=='admin') return reply({error:'Administrator required'},403);
   if(request.method!=='GET') return reply({error:'Unsupported method'},405);
   const p=new URL(request.url).searchParams;
+  const format=p.get('format')||'';
+  if(format==='providers') {
+    // One lazy catalog read per open page; includes actual business email domains.
+    const {results}=await db.prepare(directorySql+' SELECT '+domainSql+' AS domain,count(*) AS contacts FROM directory GROUP BY domain ORDER BY contacts DESC, domain').bind().all();
+    return reply({providers:providerChoices,domains:results.filter(r=>isDomain(r.domain)).map(r=>({domain:r.domain,contacts:r.contacts}))});
+  }
   let filter;
   try { filter=filters(p); } catch(e) { return reply({error:e.message},400); }
   const {where,args}=filter;
-  const format=p.get('format')||'';
   if(format&&!['csv','txt'].includes(format)) return reply({error:'Invalid export format'},400);
   const page=Number(p.get('page')||1);
   if(!Number.isSafeInteger(page)||page<1||page>1000000) return reply({error:'Invalid page'},400);
-  const selected=directorySql+' SELECT '+fields.join(',')+' FROM directory'+where+' ORDER BY email';
+  const sort=p.get('sort')||'email-asc';
+  if(!Object.hasOwn(orderBy,sort))return reply({error:'Invalid sort order'},400);
+  const order=' ORDER BY '+orderBy[sort];
+  const selected=classifiedSql+' SELECT '+fields.join(',')+' FROM classified'+where+order;
   if(format) {
     const {results}=await db.prepare(selected).bind(...args).all();
     return exportResponse(results,format);
   }
-  const query=directorySql+' SELECT '+fields.join(',')+', count(*) OVER() AS total FROM directory'+where+' ORDER BY email LIMIT ? OFFSET ?';
+  const query=classifiedSql+' SELECT '+fields.join(',')+', count(*) OVER() AS total FROM classified'+where+order+' LIMIT ? OFFSET ?';
   const {results}=await db.prepare(query).bind(...args,size,(page-1)*size).all();
-  const total=results[0]?.total??(page===1?0:(await db.prepare(directorySql+' SELECT count(*) AS total FROM directory'+where).bind(...args).first()).total);
-  return reply({rows:results.map(({total,...row})=>row),total,stages,user:user.email});
+  const total=results[0]?.total??(page===1?0:(await db.prepare(classifiedSql+' SELECT count(*) AS total FROM classified'+where).bind(...args).first()).total);
+  return reply({rows:results.map(({total,...row})=>row),total,stages,user:user.email,providers:providerChoices});
 }

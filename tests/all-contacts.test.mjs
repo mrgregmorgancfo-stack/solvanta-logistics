@@ -125,3 +125,46 @@ test('multiple provider exclusions are exact, case-insensitive and preserve stat
   assert.equal((await allContacts(req('excludeDomains=bad%20domain'),db,admin)).status,400);
   assert.equal((await (await allContacts(req(),db,admin)).json()).total,47);
 });
+
+test('provider catalog, NetEase aliases, exact domains, sort and exports',async()=>{
+  const {sql,db}=fixture();
+  const add=sql.prepare("INSERT INTO preview_intake VALUES(?, 'Provider supplier', 'China', NULL, NULL, NULL, 'verified_business_domain', ?, '{}')");
+  for(const [email,restricted] of [
+    ['a@163.com',1],['b@126.com',0],['c@yeah.net',1],['d@vip.163.com',0],
+    ['e@naver.com',0],['f@GMAIL.COM',0],['g@other-company.test',0],
+    ['netease@notnetease.test',0],['h@yahoo.co.jp',0],['i@gmail.com.example',0]
+  ]) add.run(email,restricted);
+  const net=await (await allContacts(req('provider=NetEase&sort=provider-asc'),db,admin)).json();
+  assert.equal(net.total,4);
+  assert.ok(net.rows.every(r=>r.provider==='NetEase (163 / 126 Mail)'));
+  const alias=await (await allContacts(req('provider=126'),db,admin)).json();
+  assert.equal(alias.total,4);
+  const exact=await (await allContacts(req('provider=126.com'),db,admin)).json();
+  assert.equal(exact.total,1);assert.equal(exact.rows[0].email,'b@126.com');
+  const restricted=await (await allContacts(req('provider=NetEase&status=Restricted'),db,admin)).json();
+  assert.equal(restricted.total,2);
+  const excluded=await (await allContacts(req('provider=NetEase&excludeProviders=netease'),db,admin)).json();
+  assert.equal(excluded.total,0);
+  const brand=await (await allContacts(req('provider=Gmail'),db,admin)).json();
+  assert.equal(brand.total,1);assert.equal(brand.rows[0].email,'f@gmail.com');
+  const custom=await (await allContacts(req('provider=other-company.test'),db,admin)).json();
+  assert.equal(custom.total,1);assert.equal(custom.rows[0].provider,'other-company.test');
+  const cat=await (await allContacts(req('format=providers'),db,admin)).json();
+  assert.ok(cat.providers.length>=40);assert.ok(cat.providers.some(p=>p.name.startsWith('NetEase')));
+  assert.ok(cat.domains.some(d=>d.domain==='other-company.test'&&d.contacts===1));
+  assert.equal((await allContacts(req('format=providers'),db,{role:'supplier'})).status,403);
+  const asc=await (await allContacts(req('sort=provider-asc'),db,admin)).json();
+  const next=await (await allContacts(req('sort=provider-asc&page=2'),db,admin)).json();
+  const display=[...asc.rows,...next.rows];
+  assert.equal(display.length,45);
+  assert.ok(display.every((r,i)=>i===0||display[i-1].provider.toLowerCase()<=r.provider.toLowerCase()));
+  const t=await allContacts(req('sort=provider-asc&format=txt'),db,admin);
+  assert.deepEqual((await t.text()).trim().split('\n'),display.map(r=>r.email));
+  const desc=await (await allContacts(req('sort=provider-desc'),db,admin)).json();
+  assert.ok(desc.rows.every((r,i)=>i===0||desc.rows[i-1].provider.toLowerCase()>=r.provider.toLowerCase()));
+  const csv=await allContacts(req('provider=NetEase&sort=provider-desc&format=csv'),db,admin);
+  const lines=(await csv.text()).trim().split('\r\n');
+  assert.equal(lines.length,5);assert.match(lines[0],/Email provider \/ domain/);
+  assert.ok(lines.slice(1).every(row=>row.includes('NetEase (163 / 126 Mail)')));
+  assert.equal((await allContacts(req('sort=invalid'),db,admin)).status,400);
+});

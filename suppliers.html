@@ -18,7 +18,10 @@
 <label>Product category<input name="category" maxlength="150" placeholder="Any category"></label>
 <label>Company<input name="company" maxlength="150" placeholder="Any company"></label>
 <label>Job title<input name="title" maxlength="150" placeholder="Any job title"></label>
+<label class="provider-search-label">Include email provider / domain<input id="providerSearch" name="provider" list="providerSuggestions" maxlength="253" placeholder="e.g. NetEase, Naver, company.com" autocomplete="off" spellcheck="false" aria-describedby="provider-search-help"><datalist id="providerSuggestions"></datalist></label>
+<label>Sort by<select name="sort"><option value="email-asc">Email A–Z</option><option value="email-desc">Email Z–A</option><option value="provider-asc">Provider / domain A–Z</option><option value="provider-desc">Provider / domain Z–A</option></select></label>
 </div>
+<p id="provider-search-help" class="provider-search-help">Type a provider name or domain to include only those contacts. Select a suggestion or apply your search. Sorting also applies to exports.</p>
 <fieldset class="provider-filter">
 <legend>Exclude email providers</legend>
 <div class="provider-options">

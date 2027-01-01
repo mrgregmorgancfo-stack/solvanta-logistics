@@ -22,7 +22,25 @@ const paths=[
 const icon=k=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[Object.keys(names).indexOf(k)]}"/></svg>`;
 $('nav').innerHTML=Object.entries(groups).map(([g,keys])=>'<strong>'+g+'</strong>'+keys.map(k=>`<a href="#${k}">${icon(k)}${names[k]}</a>`).join('')).join('');
 let view,page,rows,stages,serial=0;
-let contactFilters={};
+let contactFilters={},knownProviders=[],providerCatalogue=null,cataloguePending=false;
+function providerSuggestions(){
+ const input=$('providerSearch'),term=input.value.trim().toLowerCase().replace(/^@/,'');
+ const names=knownProviders.filter(p=>!term||[p.name,...p.aliases,...p.domains].some(x=>x.toLowerCase().includes(term)));
+ const domains=(providerCatalogue||[]).filter(p=>!term||p.domain.includes(term)).slice(0,60);
+ const list=$('providerSuggestions');
+ list.replaceChildren(...names.map(p=>{const o=document.createElement('option');o.value=p.name;o.label=p.domains.slice(0,3).join(', ');return o;}),
+   ...domains.map(p=>{const o=document.createElement('option');o.value=p.domain;o.label=p.contacts.toLocaleString()+' contacts';return o;}));
+}
+async function loadProviderCatalogue(){
+ if(providerCatalogue||cataloguePending)return;
+ cataloguePending=true;
+ try{const data=await api({view:'AllContacts',format:'providers'});knownProviders=data.providers;providerCatalogue=data.domains;providerSuggestions();}
+ catch{/* Known provider names and manual domain searching remain available. */}
+ finally{cataloguePending=false;}
+}
+$('providerSearch').addEventListener('input',providerSuggestions);
+$('providerSearch').addEventListener('focus',()=>{providerSuggestions();loadProviderCatalogue();});
+
 function applyContactFilters(){
  const form=new FormData($('contactsFilters')),excludeProviders=form.getAll('excludeProvider').join(',');
  form.delete('excludeProvider');
@@ -35,9 +53,9 @@ async function api(params,body){
  if(!r.ok)throw Error(data.error||'Request failed');
  return data;
 }
-const headings={company_name:'Supplier',contact_name:'Name',phone_e164:'Phone',product_category:'Category',procurement_status:'Status',general_email:'Company email',recorded:'Updated (UTC)',kind:'Type',state:'Status',title:'Subject',revision:'Version',created_at:'Time (UTC)',date:'Due / valid until'};
+const headings={provider:'Email provider / domain',company_name:'Supplier',contact_name:'Name',phone_e164:'Phone',product_category:'Category',procurement_status:'Status',general_email:'Company email',recorded:'Updated (UTC)',kind:'Type',state:'Status',title:'Subject',revision:'Version',created_at:'Time (UTC)',date:'Due / valid until'};
 const columns={
- AllContacts:['email','company_name','contact_name','job_title','country','product_category','phone_e164','status','evidence'],
+ AllContacts:['email','provider','company_name','contact_name','job_title','country','product_category','phone_e164','status','evidence'],
  Suppliers:['company_name','id','country','product_category','procurement_status','general_email'],
  Staff:['email','role','active'],Reports:['kind','state','records','suppliers'],
  Verified:['contact_name','company_name','job_title','email','phone_e164','evidence'],Restricted:['company_name','contact_name','job_title','email','phone_e164','evidence'],
@@ -77,6 +95,7 @@ async function load(){
  if(['Dashboard','Quotation','Catalogue'].includes(view))$('actions').innerHTML+='<button id="inbox">Supplier submissions</button>';
  if(view==='Verified')$('actions').innerHTML+='<button id="access">Supplier access</button>';
  if(view==='AllContacts'){
+   knownProviders=data.providers||knownProviders;providerSuggestions();
    const link=format=>'/api/procurement?'+new URLSearchParams({view,...contactFilters,format});
    $('actions').innerHTML='<a class="btn" href="'+esc(link('csv'))+'">Export CSV</a><a class="btn" href="'+esc(link('txt'))+'">Export TXT</a>';
  }

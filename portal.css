@@ -89,3 +89,8 @@ textarea{min-height:100px}#error{color:#a12923}
 .provider-options input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:#12365e;cursor:pointer}
 .provider-filter .custom-domains{display:block;margin-top:12px;max-width:650px}
 .provider-filter p{margin:7px 0 0;color:#52637b;font-size:12px}
+
+.provider-search-help{margin:9px 0 0;color:#52637b;font-size:12px}
+.provider-search-label{min-width:0}
+@media(min-width:1100px){.provider-search-label{grid-column:span 2}}
+#providerSuggestions{display:none}
