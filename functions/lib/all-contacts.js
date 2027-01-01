@@ -295,11 +295,14 @@ function emailKeywordConditions(params,embedded=false){
   const terms=[...new Set(raw.toLowerCase().split(',').map(term=>term.trim()).filter(Boolean))];
   if(terms.length>10||terms.some(term=>term.length>80||term.includes('@')||/[\x00-\x1f\x7f]/.test(term)))throw new Error('Enter up to 10 email keywords without @, separated by commas');
   if(!terms.length)continue;
-  const json=JSON.stringify(terms),value=embedded?sqlLiteral(json):'?';
-  const localMatch=`instr(${localSql},keywords.value)>0`,domainMatch='instr(domain,keywords.value)>0';
-  const match={both:`(${localMatch} AND ${domainMatch})`,either:`(${localMatch} OR ${domainMatch})`,local:localMatch,domain:domainMatch}[mode];
-  conditions.push(`${negate}(instr(email,'@')>0 AND EXISTS (SELECT 1 FROM json_each(${value}) AS keywords WHERE ${match}))`);
-  if(!embedded)args.push(json);
+  // Literal scalar comparisons avoid a correlated json_each scan per email.
+  const value=term=>{if(embedded)return sqlLiteral(term);args.push(term);return '?';};
+  const matches=terms.map(term=>{
+    const local=()=>`instr(${localSql},${value(term)})>0`;
+    const domain=()=>`instr(domain,${value(term)})>0`;
+    return mode==='both'?`(${local()} AND ${domain()})`:mode==='either'?`(${local()} OR ${domain()})`:mode==='local'?local():domain();
+  });
+  conditions.push(`${negate}(instr(email,'@')>0 AND (${matches.join(' OR ')}))`);
   }
   return {conditions,args};
 }
@@ -496,7 +499,7 @@ export async function allContacts(request,db,user,stages={}) {
     const {results}=await db.prepare(exportRangeSql('',upper)+' SELECT '+fields.join(',')+' FROM classified ORDER BY email ASC LIMIT ? OFFSET ?').bind(size,(page-1)*size).all();
     return reply({rows:await annotateDns(db,results.map(row=>({...row,total}))),total,stages,user:user.email,providers:providerChoices});
   }
-  if(!['q','country','category','company','title'].some(key=>(p.get(key)||'').trim())&&p.get('source')!=='apify'){
+  if(scopedSql===classifiedSql&&!['q','country','category','company','title'].some(key=>(p.get(key)||'').trim())&&p.get('source')!=='apify'){
     const count=await db.prepare(lightweightClassifiedSql+' SELECT count(*) AS total FROM classified'+where).bind(...args).first();
     const total=count.total;
     if((page-1)*size>=total)return reply({rows:[],total,stages,user:user.email,providers:providerChoices});
