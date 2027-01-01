@@ -38,14 +38,19 @@ async function stage(label,work){
 }
 async function refreshOnce(operations,contacts){
  const source=await stage('source-read',async()=>validSnapshot(await operations.prepare(sourceSql).first()));
+ const payload=[JSON.parse(source.directory),JSON.parse(source.suppliers)];
+ const digestBytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
+ const digest='v2:'+Array.from(new Uint8Array(digestBytes),v=>v.toString(16).padStart(2,'0')).join('');
+ // The digest is written only after matching the authoritative snapshot, or
+ // in the same atomic transaction as a complete projection rebuild.
+ const state=await stage('projection-read',()=>contacts.prepare('SELECT digest,(SELECT count(*) FROM live_supplier_directory_projection) AS directory_count,(SELECT count(*) FROM live_supplier_email_projection) AS supplier_count FROM live_contact_projection_state WHERE id=1').first());
+ if(state?.digest===digest&&state.directory_count===payload[0].length&&state.supplier_count===payload[1].length)return;
  const projected=await stage('projection-read',async()=>validSnapshot(await contacts.prepare(projectionSql).first()));
- // Exact content equality includes every verification and suppression field.
- // No state update, writes, or large batch is needed for identical snapshots.
- if(source.directory===projected.directory&&source.suppliers===projected.suppliers)return;
+ if(source.directory===projected.directory&&source.suppliers===projected.suppliers){
+  await stage('projection-write',()=>contacts.prepare('INSERT INTO live_contact_projection_state(id,digest) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET digest=excluded.digest').bind(digest).run());
+  return;
+ }
  await stage('projection-write',async()=>{
-  const payload=[JSON.parse(source.directory),JSON.parse(source.suppliers)];
-  const digestBytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
-  const digest=Array.from(new Uint8Array(digestBytes),v=>v.toString(16).padStart(2,'0')).join('');
   const statements=[contacts.prepare('DELETE FROM live_supplier_directory_projection'),contacts.prepare('DELETE FROM live_supplier_email_projection')];
   for(const [table,columns,rows] of [['live_supplier_directory_projection',directoryColumns,payload[0]],['live_supplier_email_projection',supplierColumns,payload[1]]]){
    // One JSON argument per batch avoids both the SQL parameter limit and

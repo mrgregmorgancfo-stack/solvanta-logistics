@@ -10,7 +10,7 @@ function fixture(){
  o.exec(seed);
  c.exec("INSERT INTO live_supplier_directory_projection SELECT * FROM (SELECT 'a' contact_id,'valid@example.test' email,'Firm' company_name,NULL country,NULL product_category,NULL contact_name,NULL job_title,NULL phone_e164,'verified' verification_status,0 do_not_contact); INSERT INTO live_supplier_email_projection VALUES('b','sales@example.test','Company',NULL,NULL); INSERT INTO live_contact_projection_state VALUES(1,'legacy-order-digest');");
  const calls={batch:0};
- function wrap(db){return {prepare(sql){return {sql,args:[],first:async()=>db.prepare(sql).get(),bind(...args){return {sql,args,first:async()=>db.prepare(sql).get(...args)}}}},async batch(stmts){calls.batch++;db.exec('BEGIN');try{for(const s of stmts)db.prepare(s.sql).run(...s.args);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}}}
+ function wrap(db){return {prepare(sql){return {sql,args:[],first:async()=>db.prepare(sql).get(),bind(...args){return {sql,args,first:async()=>db.prepare(sql).get(...args),run:async()=>db.prepare(sql).run(...args)}}}},async batch(stmts){calls.batch++;db.exec('BEGIN');try{for(const s of stmts)db.prepare(s.sql).run(...s.args);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}}}
  return {o,c,calls,ops:wrap(o),contacts:wrap(c)};
 }
 test('identical authoritative snapshot does not rebuild even if previous digest differs',async()=>{

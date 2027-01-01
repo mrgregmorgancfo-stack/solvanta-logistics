@@ -335,7 +335,7 @@ export function scopedClassifiedSql(params,range=null){
       .replace('FROM suppliers\n), normalized','FROM suppliers WHERE '+predicate('general_email')+'\n), normalized');
   }
 
-  const intake="SELECT lower(trim(email)) AS email FROM preview_intake WHERE trim(email)<>''"+(isApify?" AND lower(source) LIKE '%apify%'":"");
+  const intake="SELECT lower(trim(email)) AS email FROM preview_intake WHERE trim(email)<>''"+(isApify?" AND lower(source) LIKE '%apify%'":"")+(range?" AND "+rangePredicate('email',range):"");
   const candidates=isApify?intake:intake+" UNION ALL SELECT lower(trim(email)) FROM supplier_directory WHERE email IS NOT NULL AND trim(email)<>'' UNION ALL SELECT lower(trim(general_email)) FROM suppliers WHERE general_email IS NOT NULL AND trim(general_email)<>''";
   const condition={
     risk:`(NOT (${syntaxOkSql}) OR domain IN (SELECT domain FROM preview_email_domain_checks WHERE status IN ${riskStates}))`,
@@ -464,6 +464,28 @@ export async function exportBatch(db,filter,format,cursor,recordBatch=false,batc
 const searchBoundaries=[null,'b','c','d','g','k','o','s','u',null];
 const searchRanges=searchBoundaries.slice(0,-1).map((v,i)=>[v,searchBoundaries[i+1]]);
 const boundedKeyword=p=>(p.get('emailKeyword')||'').trim()&&p.get('source')!=='apify';
+function rangePredicate(column,range){
+ const key=`lower(trim(${column}))`;
+ return [range[0]===null?'':key+'>='+sqlLiteral(range[0]),range[1]===null?'':key+'<'+sqlLiteral(range[1])].filter(Boolean).join(' AND ')||'1';
+}
+function boundedSql(p,range,filter){
+ if(boundedKeyword(p)||p.get('source')==='apify')return scopedClassifiedSql(p,range);
+ const rangeFor=column=>rangePredicate(column,range);
+ if(!filter.requiresMetadata)return lightweightClassifiedSql
+  .replace('FROM supplier_directory WHERE ',()=> 'FROM supplier_directory WHERE '+rangeFor('email')+' AND ')
+  .replace('FROM preview_intake WHERE ',()=> 'FROM preview_intake WHERE '+rangeFor('email')+' AND ')
+  .replace('FROM suppliers WHERE ',()=> 'FROM suppliers WHERE '+rangeFor('general_email')+' AND ');
+ return classifiedSql
+  .replace('FROM supplier_directory\n  UNION ALL',()=> 'FROM supplier_directory WHERE '+rangeFor('email')+'\n  UNION ALL')
+  .replace('FROM preview_intake\n  UNION ALL',()=> 'FROM preview_intake WHERE '+rangeFor('email')+'\n  UNION ALL')
+  .replace('FROM suppliers\n), normalized',()=> 'FROM suppliers WHERE '+rangeFor('general_email')+'\n), normalized');
+}
+const asciiFold=s=>String(s).replace(/[A-Z]/g,c=>c.toLowerCase());
+const byteCompare=(a,b)=>{const x=Array.from(String(a),c=>c.codePointAt(0)),y=Array.from(String(b),c=>c.codePointAt(0));for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]!==y[i])return x[i]-y[i];return x.length-y.length;};
+const providerSort=(a,b,sort)=>{
+ const direction=sort==='provider-desc'?-1:1;
+ return direction*(byteCompare(asciiFold(a.provider),asciiFold(b.provider))||byteCompare(asciiFold(a.domain),asciiFold(b.domain)))||byteCompare(a.email,b.email);
+};
 async function rangeMap(items,fn){
  const out=[];
  for(let i=0;i<items.length;i+=3)out.push(...await Promise.all(items.slice(i,i+3).map(fn)));
@@ -472,18 +494,26 @@ async function rangeMap(items,fn){
 async function boundedContactPage(db,p,filter,sort,page,stages,user){
  const ranges=sort==='email-desc'?[...searchRanges].reverse():searchRanges;
  const totals=await rangeMap(ranges,async range=>{
-  const sql=scopedClassifiedSql(p,range);
+  const sql=boundedSql(p,range,filter);
   const count=await db.prepare(sql+' SELECT count(*) AS total FROM classified'+filter.where).bind(...filter.args).first();
   return {sql,total:Number(count.total)};
  });
  const total=totals.reduce((n,x)=>n+x.total,0);
- let skip=(page-1)*size,rows=[];
- for(const part of totals){
-  if(skip>=part.total){skip-=part.total;continue;}
-  const {results}=await db.prepare(part.sql+' SELECT '+fields.join(',')+' FROM classified'+filter.where+' ORDER BY '+orderBy[sort]+' LIMIT ? OFFSET ?').bind(...filter.args,size-rows.length,skip).all();
-  rows.push(...results);skip=0;if(rows.length>=size)break;
+ let skip=(page-1)*size,keys=[];
+ if(skip<total){
+  if(sort.startsWith('provider-')){
+   const groups=await rangeMap(totals.filter(part=>part.total),async part=>(await db.prepare(part.sql+' SELECT email,provider,domain FROM classified'+filter.where+' ORDER BY '+orderBy[sort]+' LIMIT ?').bind(...filter.args,Math.min(part.total,page*size)).all()).results);
+   keys=groups.flat().sort((a,b)=>providerSort(a,b,sort)).slice(skip,skip+size).map(r=>r.email);
+  }else for(const part of totals){
+   if(skip>=part.total){skip-=part.total;continue;}
+   const {results}=await db.prepare(part.sql+' SELECT email FROM classified'+filter.where+' ORDER BY '+orderBy[sort]+' LIMIT ? OFFSET ?').bind(...filter.args,size-keys.length,skip).all();
+   keys.push(...results.map(r=>r.email));skip=0;if(keys.length>=size)break;
+  }
  }
- return reply({rows:await annotateDns(db,rows),total,stages,user:user.email,providers:providerChoices});
+ const {results}=keys.length?await db.prepare(keysClassifiedSql()+' SELECT '+fields.join(',')+' FROM classified').bind(JSON.stringify(keys)).all():{results:[]};
+ const byEmail=new Map(results.map(row=>[row.email,row]));
+ if(byEmail.size!==keys.length)throw new Error('Contact directory changed; apply filters again');
+ return reply({rows:await annotateDns(db,keys.map(email=>byEmail.get(email))),total,stages,user:user.email,providers:providerChoices});
 }
 export async function allContacts(request,db,user,stages={}) {
   if(user?.role!=='admin') return reply({error:'Administrator required'},403);
@@ -498,8 +528,8 @@ export async function allContacts(request,db,user,stages={}) {
     let facet;
     try{facet=filters(facetParams);}catch(e){return reply({error:e.message},400);}
     let results;
-    if(boundedKeyword(facetParams)){
-      const groups=await rangeMap(searchRanges,async range=>(await db.prepare(scopedClassifiedSql(facetParams,range)+' SELECT domain,count(*) AS contacts FROM classified'+facet.where+' GROUP BY domain').bind(...facet.args).all()).results);
+    if(facet.where){
+      const groups=await rangeMap(searchRanges,async range=>(await db.prepare(boundedSql(facetParams,range,facet)+' SELECT domain,count(*) AS contacts FROM classified'+facet.where+' GROUP BY domain').bind(...facet.args).all()).results);
       const sums=new Map();
       for(const rows of groups)for(const row of rows)sums.set(row.domain,(sums.get(row.domain)||0)+Number(row.contacts));
       results=[...sums].map(([domain,contacts])=>({domain,contacts})).sort((a,b)=>b.contacts-a.contacts||a.domain.localeCompare(b.domain));
@@ -534,12 +564,21 @@ export async function allContacts(request,db,user,stages={}) {
     }
     // Randomize small downloads independently of the table sort. Large downloads
     // use whole-file local bucket shuffling without a giant database query.
-    const {results}=await db.prepare(selected+' LIMIT ?').bind(...args,exportBatchSize+1).all();
+    let results=[];
+    if(where){
+      const exportFilter={...filter,requiresMetadata:format==='csv'||filter.requiresMetadata};
+      for(const range of searchRanges){
+        const sql=boundedSql(p,range,exportFilter);
+        const {results:part}=await db.prepare(sql+' SELECT '+(format==='txt'?'email':fields.join(','))+' FROM classified'+where+' LIMIT ?').bind(...args,exportBatchSize+1-results.length).all();
+        results.push(...part);
+        if(results.length>exportBatchSize)break;
+      }
+    }else results=(await db.prepare(selected+' LIMIT ?').bind(...args,exportBatchSize+1).all()).results;
     if(results.length>exportBatchSize)return reply({error:'Large exports must be downloaded in batches from the administrator portal.'},413);
     if(p.has('expectedTotal')&&Number(p.get('expectedTotal'))!==results.length)return reply({error:'Directory count changed. Apply filters and retry.'},409);
     return exportResponse(shuffleInPlace(results),format);
   }
-  if(boundedKeyword(p)&&['email-asc','email-desc'].includes(sort))return boundedContactPage(db,p,filter,sort,page,stages,user);
+  if((where||sort!=='email-asc')&&(!sort.startsWith('provider-')||page*size<=25000))return boundedContactPage(db,p,filter,sort,page,stages,user);
   // The default directory contains millions of rows. Compute the exact total
   // from the lightweight status summary, and only resolve metadata for a
   // bounded prefix of the indexed intake plus the other source rows.
