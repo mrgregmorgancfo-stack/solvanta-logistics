@@ -286,7 +286,8 @@ function affixConditions(params,embedded=false){
 
 // Literal keyword matching across the two email parts. In both mode the same
 // keyword must occur in both places, rather than different keywords matching each.
-function emailKeywordConditions(params,embedded=false){
+function emailKeywordConditions(params,embedded=false,emailExpr="email",domainExpr="domain"){
+  const localExpr=emailExpr==="email"?localSql:`substr(${emailExpr},1,instr(${emailExpr},'@')-1)`;
   const conditions=[],args=[];
   for(const [key,modeKey,defaultMode,negate] of [['emailKeyword','keywordMode','both',''],['excludeEmailKeyword','excludeKeywordMode','either','NOT ']]){
   const raw=params.get(key)||'',mode=params.get(modeKey)||defaultMode;
@@ -298,11 +299,11 @@ function emailKeywordConditions(params,embedded=false){
   // Literal scalar comparisons avoid a correlated json_each scan per email.
   const value=term=>{if(embedded)return sqlLiteral(term);args.push(term);return '?';};
   const matches=terms.map(term=>{
-    const local=()=>`instr(${localSql},${value(term)})>0`;
-    const domain=()=>`instr(domain,${value(term)})>0`;
+    const local=()=>`instr(${localExpr},${value(term)})>0`;
+    const domain=()=>`instr(${domainExpr},${value(term)})>0`;
     return mode==='both'?`(${local()} AND ${domain()})`:mode==='either'?`(${local()} OR ${domain()})`:mode==='local'?local():domain();
   });
-  conditions.push(`${negate}(instr(email,'@')>0 AND (${matches.join(' OR ')}))`);
+  conditions.push(`${negate}(instr(${emailExpr},'@')>0 AND (${matches.join(' OR ')}))`);
   }
   return {conditions,args};
 }
@@ -314,6 +315,25 @@ export function scopedClassifiedSql(params){
   const selective=['risk','format_review','route','unknown'].includes(verification);
   const affixes=affixConditions(params,true).conditions,keywords=emailKeywordConditions(params,true).conditions;
   if(!isApify&&!selective&&!affixes.length&&!keywords.length)return classifiedSql;
+  // Email-only conditions depend solely on the normalized address, so they
+  // can be evaluated directly in every source before deduplicating. Avoid a
+  // second scan/materialized target set for keyword searches on millions of rows.
+  if(!isApify&&(params.get('emailKeyword')||'').trim()){
+    const predicate=column=>{
+      const normalized=`lower(trim(${column}))`;
+      const domain=`CASE WHEN instr(${normalized},'@')>0 THEN substr(${normalized},instr(${normalized},'@')+1) ELSE '' END`;
+      const terms=[...new Set((params.get('emailKeyword')||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean))];
+      // A fast whole-address prefilter is necessary for every inclusion mode.
+      // Exact per-part conditions still determine the final result.
+      const pre=terms.map(term=>`instr(${normalized},${sqlLiteral(term)})>0`).join(' OR ');
+      return [pre?'('+pre+')':'',...emailKeywordConditions(params,true,normalized,domain).conditions].filter(Boolean).join(' AND ');
+    };
+    return classifiedSql
+      .replace('FROM supplier_directory\n  UNION ALL','FROM supplier_directory WHERE '+predicate('email')+'\n  UNION ALL')
+      .replace('FROM preview_intake\n  UNION ALL','FROM preview_intake WHERE lower(trim(email)) IN (SELECT lower(trim(email)) FROM preview_intake WHERE '+predicate('email')+')\n  UNION ALL')
+      .replace('FROM suppliers\n), normalized','FROM suppliers WHERE '+predicate('general_email')+'\n), normalized');
+  }
+
   const intake="SELECT lower(trim(email)) AS email FROM preview_intake WHERE trim(email)<>''"+(isApify?" AND lower(source) LIKE '%apify%'":"");
   const candidates=isApify?intake:intake+" UNION ALL SELECT lower(trim(email)) FROM supplier_directory WHERE email IS NOT NULL AND trim(email)<>'' UNION ALL SELECT lower(trim(general_email)) FROM suppliers WHERE general_email IS NOT NULL AND trim(general_email)<>''";
   const condition={
