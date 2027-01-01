@@ -369,3 +369,31 @@ test('email keyword matches the same term in both parts by default; supports eit
  assert.equal((await allContacts(req('emailKeyword=%40'),db,admin)).status,400);
  assert.equal((await results({emailKeyword:"' OR 1=1 --"})).total,0);
 });
+
+test('exclusions combine with inclusion and use identical count, provider facet and export filters',async()=>{
+ const {sql,db}=fixture();
+ const add=sql.prepare("INSERT INTO preview_intake VALUES(?, 'Fixture', NULL, NULL, NULL, NULL, 'unverified_not_checked', 0, 'Apify test')");
+ for(const email of ['sales@machine.cn','machine@factory.cn','machine@machine.cn','info@factory.cn','contact@factory.cn','contact@charity.org','contact@school.edu','contact@factory.de','contact@factory.cn.example','contact@factory.organic','SUPPORT@factory.cn'])add.run(email);
+ const results=async params=>await (await allContacts(req(new URLSearchParams(params).toString()),db,admin)).json();
+ const base={source:'apify'};
+ assert.equal((await results({...base,excludeEmailKeyword:'MACHINE'})).total,8);
+ assert.equal((await results({...base,excludeEmailKeyword:'machine',excludeKeywordMode:'both'})).total,10);
+ assert.equal((await results({...base,excludeEmailKeyword:'machine',excludeKeywordMode:'local'})).total,9);
+ const combined={...base,excludeEmailKeyword:'machine',excludeEmailPrefix:'INFO@, support@',excludeDomainSuffix:'.edu, .org'};
+ const data=await results(combined);
+ assert.equal(data.total,4);
+ assert.deepEqual(data.rows.map(r=>r.email).sort(),['contact@factory.cn','contact@factory.cn.example','contact@factory.de','contact@factory.organic']);
+ assert.equal((await results({...combined,format:'providers'})).stats.total,4);
+ assert.equal((await results({...combined,domainSuffix:'.cn'})).total,1);
+ assert.equal((await results({...combined,emailPrefix:'sales@'})).total,0);
+ const query=new URLSearchParams(combined).toString();
+ const txt=await allContacts(req(query+'&format=txt'),db,admin);
+ assert.deepEqual((await txt.text()).trim().split('\n').sort(),data.rows.map(r=>r.email).sort());
+ const csv=await allContacts(req(query+'&format=csv'),db,admin);
+ assert.equal((await csv.text()).trim().split('\r\n').length,data.total+1);
+ assert.equal((await allContacts(req('excludeKeywordMode=invalid'),db,admin)).status,400);
+ assert.equal((await allContacts(req('excludeDomainSuffix=.bad..suffix'),db,admin)).status,400);
+ assert.equal((await allContacts(req('excludeEmailPrefix=a%40b'),db,admin)).status,400);
+ assert.equal((await results({...base,excludeEmailKeyword:"' OR 1=1 --"})).total,11);
+ assert.equal((await results(base)).total,11);
+});

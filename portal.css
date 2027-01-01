@@ -135,3 +135,6 @@ textarea{min-height:100px}#error{color:#a12923}
 .provider-count-status button:disabled{opacity:.55;cursor:default}
 .provider-bulk-actions .provider-count{margin-left:3px!important}
 .provider-options .exclude-count{margin-left:3px!important}
+
+
+.contact-match-total{font-weight:700;color:#173b58;padding:8px 12px;background:#edf5ff;border-radius:7px;font-variant-numeric:tabular-nums}

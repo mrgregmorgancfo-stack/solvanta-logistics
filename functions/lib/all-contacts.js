@@ -251,7 +251,7 @@ function affixTerms(params,key){
   if(raw.length>1500)throw new Error('Email prefix or domain suffix filter is too long');
   const terms=[...new Set(raw.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
   if(terms.length>30)throw new Error('Enter at most 30 prefixes or suffixes');
-  if(key==='emailPrefix'){
+  if(['emailPrefix','excludeEmailPrefix'].includes(key)){
     if(terms.some(term=>term.length>65||!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@?$/.test(term)))throw new Error('Enter email prefixes such as sales@ or info@');
     return terms;
   }
@@ -260,27 +260,34 @@ function affixTerms(params,key){
   return [...new Set(suffixes)];
 }
 function affixConditions(params,embedded=false){
-  const prefix=affixTerms(params,'emailPrefix'),suffix=affixTerms(params,'domainSuffix');
   const conditions=[],args=[];
   const values=terms=>{const json=JSON.stringify(terms);if(embedded)return sqlLiteral(json);args.push(json);return '?';};
-  if(prefix.length)conditions.push(`EXISTS (SELECT 1 FROM json_each(${values(prefix)}) AS prefixes WHERE substr(email,1,length(prefixes.value))=prefixes.value COLLATE NOCASE)`);
-  if(suffix.length)conditions.push(`EXISTS (SELECT 1 FROM json_each(${values(suffix)}) AS suffixes WHERE domain=suffixes.value COLLATE NOCASE OR substr(domain,-length(suffixes.value)-1)='.'||suffixes.value COLLATE NOCASE)`);
+  for(const [prefixKey,suffixKey,negate] of [['emailPrefix','domainSuffix',''],['excludeEmailPrefix','excludeDomainSuffix','NOT ']]){
+    const prefix=affixTerms(params,prefixKey),suffix=affixTerms(params,suffixKey);
+    if(prefix.length)conditions.push(`${negate}EXISTS (SELECT 1 FROM json_each(${values(prefix)}) AS prefixes WHERE substr(email,1,length(prefixes.value))=prefixes.value COLLATE NOCASE)`);
+    if(suffix.length)conditions.push(`${negate}EXISTS (SELECT 1 FROM json_each(${values(suffix)}) AS suffixes WHERE domain=suffixes.value COLLATE NOCASE OR substr(domain,-length(suffixes.value)-1)='.'||suffixes.value COLLATE NOCASE)`);
+  }
   return {conditions,args};
 }
 
 // Literal keyword matching across the two email parts. In both mode the same
 // keyword must occur in both places, rather than different keywords matching each.
 function emailKeywordConditions(params,embedded=false){
-  const raw=params.get('emailKeyword')||'',mode=params.get('keywordMode')||'both';
+  const conditions=[],args=[];
+  for(const [key,modeKey,defaultMode,negate] of [['emailKeyword','keywordMode','both',''],['excludeEmailKeyword','excludeKeywordMode','either','NOT ']]){
+  const raw=params.get(key)||'',mode=params.get(modeKey)||defaultMode;
   if(!['both','either','local','domain'].includes(mode))throw new Error('Invalid email keyword match mode');
   if(raw.length>500)throw new Error('Email keyword filter is too long');
   const terms=[...new Set(raw.toLowerCase().split(',').map(term=>term.trim()).filter(Boolean))];
   if(terms.length>10||terms.some(term=>term.length>80||term.includes('@')||/[\x00-\x1f\x7f]/.test(term)))throw new Error('Enter up to 10 email keywords without @, separated by commas');
-  if(!terms.length)return {conditions:[],args:[]};
+  if(!terms.length)continue;
   const json=JSON.stringify(terms),value=embedded?sqlLiteral(json):'?';
   const localMatch=`instr(${localSql},keywords.value)>0`,domainMatch='instr(domain,keywords.value)>0';
   const match={both:`(${localMatch} AND ${domainMatch})`,either:`(${localMatch} OR ${domainMatch})`,local:localMatch,domain:domainMatch}[mode];
-  return {conditions:[`(instr(email,'@')>0 AND EXISTS (SELECT 1 FROM json_each(${value}) AS keywords WHERE ${match}))`],args:embedded?[]:[json]};
+  conditions.push(`${negate}(instr(email,'@')>0 AND EXISTS (SELECT 1 FROM json_each(${value}) AS keywords WHERE ${match}))`);
+  if(!embedded)args.push(json);
+  }
+  return {conditions,args};
 }
 
 // Narrow selective filters before grouping full contact metadata. All sources still

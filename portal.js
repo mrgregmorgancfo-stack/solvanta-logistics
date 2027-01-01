@@ -25,7 +25,7 @@ let view,page,rows,stages,serial=0;
 let contactFilters={},knownProviders=[],providerCatalogue=null,cataloguePending=false,catalogueStats=null,catalogueKey='',catalogueRequest=0,catalogueFailed=false;
 let domainCounts=new Map(),brandCounts=new Map();
 const catalogueCache=new Map();
-const facetKeys=['q','status','source','verificationCheck','emailPrefix','domainSuffix','emailKeyword','keywordMode','country','category','company','title','excludeProviders','excludeDomains'];
+const facetKeys=['q','status','source','verificationCheck','emailPrefix','domainSuffix','emailKeyword','keywordMode','excludeEmailKeyword','excludeKeywordMode','excludeEmailPrefix','excludeDomainSuffix','country','category','company','title','excludeProviders','excludeDomains'];
 const catalogueParams=()=>Object.fromEntries([['view','AllContacts'],['format','providers'],...facetKeys.filter(k=>contactFilters[k]).map(k=>[k,contactFilters[k]])]);
 const catalogueScope=()=>new URLSearchParams(catalogueParams()).toString();
 const displayCount=n=>n==null?'—':n.toLocaleString();
@@ -115,6 +115,27 @@ function ensureKeywordFilters(){
  }
 }
 ensureKeywordFilters();
+function ensureExclusionFilters(){
+ const grid=document.querySelector('.contact-filter-grid');if(!grid)return;
+ for(const [name,label,placeholder,maxLength] of [
+  ['excludeEmailKeyword','Exclude keyword','spam, freelance',500],
+  ['excludeEmailPrefix','Exclude prefix','sales@, info@',1500],
+  ['excludeDomainSuffix','Exclude suffix','.edu, .org',1500]
+ ]){
+  if(grid.querySelector('input[name="'+name+'"]'))continue;
+  const el=document.createElement('label'),input=document.createElement('input');
+  el.textContent=label;input.name=name;input.placeholder=placeholder;input.maxLength=maxLength;input.autocomplete='off';input.spellcheck=false;
+  el.append(input);grid.append(el);
+ }
+ if(!grid.querySelector('select[name="excludeKeywordMode"]')){
+  const el=document.createElement('label'),select=document.createElement('select');el.textContent='Exclude keyword match';select.name='excludeKeywordMode';
+  for(const [value,text] of [['either','Either local part or domain'],['both','Both local part and domain'],['local','Local part only (before @)'],['domain','Domain only (after @)']]){
+   const option=document.createElement('option');option.value=value;option.textContent=text;select.append(option);
+  }
+  el.append(select);grid.append(el);
+ }
+}
+ensureExclusionFilters();
 const statsNote=$('statsNote')||document.createElement('p');
 if(!statsNote.isConnected){statsNote.id='statsNote';$('stats').after(statsNote);}
 const baseStatsNote='Email totals are unique across all contact sources. Verified refers to existing business-contact evidence, not mailbox deliverability. Restricted emails are counted separately.';
@@ -169,9 +190,11 @@ function bulkCovered(choice){
 }
 function syncProviderPending(){
  if(view!=='AllContacts')return;
- const pending=providerSelection()!==(contactFilters.includeProviders||'[]')||providerTerm()!==(contactFilters.provider||'');
+ const pending=JSON.stringify(readContactFilters())!==JSON.stringify(contactFilters);
  $('providerPending').hidden=!pending;
  for(const a of $('actions').querySelectorAll('a[data-contact-export]'))a.hidden=pending;
+ const count=$('matchingEmailCount');
+ if(count)count.textContent=(pending?'Last applied: ':'Matching emails: ')+count.dataset.total+(pending?' — apply filters to update':'');
 }
 function showProviderSelections(){
  $('selectOtherProviders').checked=selectedProviders.has('others');
@@ -264,10 +287,13 @@ $('selectOtherProviders').onchange=e=>{
  showProviderSelections();providerSuggestions();syncProviderPending();
 };
 
-function applyContactFilters(){
+function readContactFilters(){
  const form=new FormData($('contactsFilters')),excludeProviders=form.getAll('excludeProvider').join(',');
  form.delete('excludeProvider');
- contactFilters={q:$('query').value,...Object.fromEntries(form),excludeProviders,includeProviders:providerSelection(),provider:providerTerm()};
+ return {q:$('query').value,...Object.fromEntries(form),excludeProviders,includeProviders:providerSelection(),provider:providerTerm()};
+}
+function applyContactFilters(){
+ contactFilters=readContactFilters();
  $('providerPending').hidden=true;page=1;load();
 }
 async function api(params,body){
@@ -332,7 +358,7 @@ async function load(){
  if(view==='AllContacts'){
    if(!catalogueStats)knownProviders=data.providers||knownProviders;providerSuggestions();showProviderSelections();loadProviderCatalogue();
    const link=format=>'/api/procurement?'+new URLSearchParams({view,...contactFilters,format});
-   $('actions').innerHTML='<a class="btn" data-contact-export href="'+esc(link('csv'))+'">Export CSV</a><a class="btn" data-contact-export href="'+esc(link('txt'))+'">Export TXT</a>';
+   $('actions').innerHTML='<span id="matchingEmailCount" class="contact-match-total" role="status" data-total="'+esc(data.total.toLocaleString())+'"></span><a class="btn" data-contact-export href="'+esc(link('csv'))+'">Export CSV</a><a class="btn" data-contact-export href="'+esc(link('txt'))+'">Export TXT</a>';
    syncProviderPending();
  }
  if(view==='Reports'&&rows.length)$('actions').innerHTML='<button id="download">Export CSV</button>';
@@ -389,6 +415,9 @@ document.addEventListener('click',e=>{
  }
 });
 $('search').onsubmit=e=>{e.preventDefault();if(view==='AllContacts')applyContactFilters();else{page=1;load();}};
+$('contactsFilters').addEventListener('input',syncProviderPending);
+$('contactsFilters').addEventListener('change',syncProviderPending);
+$('query').addEventListener('input',syncProviderPending);
 $('contactsFilters').onsubmit=e=>{e.preventDefault();applyContactFilters();};
 $('resetContactFilters').onclick=()=>{$('contactsFilters').reset();$('query').value='';resetProviders();applyContactFilters();};
 $('exit').onclick=async()=>{try{const r=await fetch('/api/auth/logout',{method:'POST'});if(!r.ok)throw Error();location.replace('/admin');}catch{alert('Sign out failed. Please retry.');}};
@@ -401,7 +430,7 @@ function route(){
  const routeStatus=new URLSearchParams(routeQuery).get('status');
  if(view==='AllContacts'&&['Verified','Unverified','Restricted'].includes(routeStatus)){
    $('contactsFilters').elements.status.value=routeStatus;applyContactFilters();
- }else load();
+ }else if(view==='AllContacts')applyContactFilters();else load();
 }
 window.onhashchange=route;
 window.onpageshow=e=>{if(e.persisted)location.reload();};
