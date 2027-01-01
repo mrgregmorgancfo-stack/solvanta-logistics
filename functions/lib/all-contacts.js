@@ -268,13 +268,28 @@ function affixConditions(params,embedded=false){
   return {conditions,args};
 }
 
+// Literal keyword matching across the two email parts. In both mode the same
+// keyword must occur in both places, rather than different keywords matching each.
+function emailKeywordConditions(params,embedded=false){
+  const raw=params.get('emailKeyword')||'',mode=params.get('keywordMode')||'both';
+  if(!['both','either','local','domain'].includes(mode))throw new Error('Invalid email keyword match mode');
+  if(raw.length>500)throw new Error('Email keyword filter is too long');
+  const terms=[...new Set(raw.toLowerCase().split(',').map(term=>term.trim()).filter(Boolean))];
+  if(terms.length>10||terms.some(term=>term.length>80||term.includes('@')||/[\x00-\x1f\x7f]/.test(term)))throw new Error('Enter up to 10 email keywords without @, separated by commas');
+  if(!terms.length)return {conditions:[],args:[]};
+  const json=JSON.stringify(terms),value=embedded?sqlLiteral(json):'?';
+  const localMatch=`instr(${localSql},keywords.value)>0`,domainMatch='instr(domain,keywords.value)>0';
+  const match={both:`(${localMatch} AND ${domainMatch})`,either:`(${localMatch} OR ${domainMatch})`,local:localMatch,domain:domainMatch}[mode];
+  return {conditions:[`(instr(email,'@')>0 AND EXISTS (SELECT 1 FROM json_each(${value}) AS keywords WHERE ${match}))`],args:embedded?[]:[json]};
+}
+
 // Narrow selective filters before grouping full contact metadata. All sources still
 // participate for each selected address, so restriction precedence is unchanged.
 export function scopedClassifiedSql(params){
   const isApify=params.get('source')==='apify', verification=params.get('verificationCheck')||'';
   const selective=['risk','format_review','route','unknown'].includes(verification);
-  const affixes=affixConditions(params,true).conditions;
-  if(!isApify&&!selective&&!affixes.length)return classifiedSql;
+  const affixes=affixConditions(params,true).conditions,keywords=emailKeywordConditions(params,true).conditions;
+  if(!isApify&&!selective&&!affixes.length&&!keywords.length)return classifiedSql;
   const intake="SELECT lower(trim(email)) AS email FROM preview_intake WHERE trim(email)<>''"+(isApify?" AND lower(source) LIKE '%apify%'":"");
   const candidates=isApify?intake:intake+" UNION ALL SELECT lower(trim(email)) FROM supplier_directory WHERE email IS NOT NULL AND trim(email)<>'' UNION ALL SELECT lower(trim(general_email)) FROM suppliers WHERE general_email IS NOT NULL AND trim(general_email)<>''";
   const condition={
@@ -283,7 +298,7 @@ export function scopedClassifiedSql(params){
     route:"domain IN (SELECT domain FROM preview_email_domain_checks WHERE status IN ('mx_present','implicit_mx'))",
     unknown:"domain IN (SELECT domain FROM preview_email_domain_checks WHERE status='unknown')"
   }[verification];
-  const scope=[condition,...affixes].filter(Boolean).join(' AND ');
+  const scope=[condition,...affixes,...keywords].filter(Boolean).join(' AND ');
   return classifiedSql.replace('WITH raw AS (',`WITH candidate_addresses AS (${candidates}), candidate_domains AS (SELECT email,${domainSql} AS domain FROM candidate_addresses), target_emails AS (SELECT DISTINCT email FROM candidate_domains${scope?' WHERE '+scope:''}), raw AS (`)
     .replace('FROM supplier_directory\n  UNION ALL','FROM supplier_directory WHERE lower(trim(email)) IN (SELECT email FROM target_emails)\n  UNION ALL')
     .replace('FROM preview_intake\n  UNION ALL','FROM preview_intake WHERE lower(trim(email)) IN (SELECT email FROM target_emails)\n  UNION ALL')
@@ -293,6 +308,7 @@ export function scopedClassifiedSql(params){
 export function filters(params) {
   const predicates=[], args=[];
   const affixes=affixConditions(params);predicates.push(...affixes.conditions);args.push(...affixes.args);
+  const keywords=emailKeywordConditions(params);predicates.push(...keywords.conditions);args.push(...keywords.args);
   const source=params.get('source')||'';
   if(source){
     if(source!=='apify')throw new Error('Invalid contact source');

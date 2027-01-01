@@ -347,3 +347,25 @@ test('literal prefixes and domain-label suffixes work together across all source
  assert.equal((await allContacts(req('domainSuffix=.bad..suffix'),db,admin)).status,400);
  assert.equal((await allContacts(req('emailPrefix=a%40b'),db,admin)).status,400);
 });
+
+
+test('email keyword matches the same term in both parts by default; supports either or one part',async()=>{
+ const {sql,db}=fixture();
+ const add=sql.prepare("INSERT INTO preview_intake VALUES(?, 'Machine business', NULL, NULL, NULL, NULL, 'unverified_not_checked', 0, 'Apify test')");
+ for(const email of ['machine-sales@cnmachine.cn','MACHINE@MACHINE.DE','sales@machine.cn','machine@factory.cn','motor@machine.cn','machine@motor.cn','motor@motor.cn','info@other.cn'])add.run(email);
+ sql.exec("INSERT INTO suppliers VALUES ('additional','Machine business','China','Parts','machine@machine.org')");
+ const results=async params=>await (await allContacts(req(new URLSearchParams(params).toString()),db,admin)).json();
+ const both=await results({emailKeyword:'MACHINE'});
+ assert.equal(both.total,3);
+ assert.deepEqual(both.rows.map(r=>r.email).sort(),['machine-sales@cnmachine.cn','machine@machine.de','machine@machine.org']);
+ assert.equal((await results({emailKeyword:'machine',keywordMode:'either'})).total,7);
+ assert.equal((await results({emailKeyword:'machine',keywordMode:'local'})).total,5);
+ assert.equal((await results({emailKeyword:'machine',keywordMode:'domain'})).total,5);
+ assert.equal((await results({emailKeyword:'machine,motor'})).total,4);
+ assert.equal((await results({emailKeyword:'machine',source:'apify',domainSuffix:'.cn',emailPrefix:'machine'})).total,1);
+ assert.equal((await results({emailKeyword:'machine',format:'providers'})).stats.total,3);
+ assert.equal(await (await allContacts(req('emailKeyword=machine&keywordMode=both&domainSuffix=.de&format=txt'),db,admin)).text(),'machine@machine.de\n');
+ assert.equal((await allContacts(req('emailKeyword=machine&keywordMode=invalid'),db,admin)).status,400);
+ assert.equal((await allContacts(req('emailKeyword=%40'),db,admin)).status,400);
+ assert.equal((await results({emailKeyword:"' OR 1=1 --"})).total,0);
+});

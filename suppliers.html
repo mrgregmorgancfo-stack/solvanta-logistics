@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
-<title>Suppliers Portal · Solvanta Logistics</title><link rel="stylesheet" href="/portal.css?v=email-prefix-suffix-1"><script defer src="/portal.js?v=email-prefix-suffix-1"></script>
+<title>Suppliers Portal · Solvanta Logistics</title><link rel="stylesheet" href="/portal.css?v=email-keyword-1"><script defer src="/portal.js?v=email-keyword-1"></script>
 </head><body>
 <aside><header><svg width="37" height="39" viewBox="0 0 40 40" aria-hidden="true"><path fill="#ebc477" d="M2 10 20 1 38 10 30 14 20 9 10 14 2 18ZM38 22 38 30 20 39 2 30 10 26 20 31Z"/><path fill="white" d="M2 21 20 12 28 16 10 25ZM12 24 30 15 38 19 20 28Z"/></svg><b>SOLVANTA<small>LOGISTICS</small></b></header>
 <nav id="nav"></nav><a href="/admin">← &nbsp; Logistics admin</a></aside>
@@ -18,6 +18,8 @@
 <label>Verification check<select name="verificationCheck"><option value="">All results</option><option value="risk">Potentially invalid</option><option value="format_review">Format needs review</option><option value="route">Mail route found</option><option value="pending">DNS check pending</option><option value="unknown">DNS inconclusive</option></select></label>
 <label>Email prefix<input name="emailPrefix" maxlength="1500" placeholder="sales@, info@" autocomplete="off" spellcheck="false" title="Match email beginnings; separate multiple prefixes with commas"></label>
 <label>Domain suffix<input name="domainSuffix" maxlength="1500" placeholder=".cn, .de, .edu, .org" autocomplete="off" spellcheck="false" title="Match domain endings; separate multiple suffixes with commas"></label>
+<label>Email keyword<input name="emailKeyword" maxlength="500" placeholder="machine, motor" autocomplete="off" spellcheck="false" title="Search for literal keywords in email addresses; separate multiple keywords with commas"></label>
+<label>Keyword match<select name="keywordMode"><option value="both">Both local part and domain</option><option value="either">Either local part or domain</option><option value="local">Local part only (before @)</option><option value="domain">Domain only (after @)</option></select></label>
 <label>Country<input name="country" maxlength="150" placeholder="Any country"></label>
 <label>Product category<input name="category" maxlength="150" placeholder="Any category"></label>
 <label>Company<input name="company" maxlength="150" placeholder="Any company"></label>

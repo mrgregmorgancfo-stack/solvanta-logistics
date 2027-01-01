@@ -25,7 +25,7 @@ let view,page,rows,stages,serial=0;
 let contactFilters={},knownProviders=[],providerCatalogue=null,cataloguePending=false,catalogueStats=null,catalogueKey='',catalogueRequest=0,catalogueFailed=false;
 let domainCounts=new Map(),brandCounts=new Map();
 const catalogueCache=new Map();
-const facetKeys=['q','status','source','verificationCheck','emailPrefix','domainSuffix','country','category','company','title','excludeProviders','excludeDomains'];
+const facetKeys=['q','status','source','verificationCheck','emailPrefix','domainSuffix','emailKeyword','keywordMode','country','category','company','title','excludeProviders','excludeDomains'];
 const catalogueParams=()=>Object.fromEntries([['view','AllContacts'],['format','providers'],...facetKeys.filter(k=>contactFilters[k]).map(k=>[k,contactFilters[k]])]);
 const catalogueScope=()=>new URLSearchParams(catalogueParams()).toString();
 const displayCount=n=>n==null?'—':n.toLocaleString();
@@ -98,6 +98,23 @@ function ensureAffixFilters(){
  }
 }
 ensureAffixFilters();
+function ensureKeywordFilters(){
+ const grid=document.querySelector('.contact-filter-grid');if(!grid)return;
+ if(!grid.querySelector('input[name="emailKeyword"]')){
+   const label=document.createElement('label'),input=document.createElement('input');
+   label.textContent='Email keyword';input.name='emailKeyword';input.maxLength=500;input.placeholder='machine, motor';input.autocomplete='off';input.spellcheck=false;
+   input.title='Search for literal keywords in email addresses; separate multiple keywords with commas';
+   label.append(input);grid.append(label);
+ }
+ if(!grid.querySelector('select[name="keywordMode"]')){
+   const label=document.createElement('label'),select=document.createElement('select');label.textContent='Keyword match';select.name='keywordMode';
+   for(const [value,text] of [['both','Both local part and domain'],['either','Either local part or domain'],['local','Local part only (before @)'],['domain','Domain only (after @)']]){
+     const option=document.createElement('option');option.value=value;option.textContent=text;select.append(option);
+   }
+   label.append(select);grid.append(label);
+ }
+}
+ensureKeywordFilters();
 const statsNote=$('statsNote')||document.createElement('p');
 if(!statsNote.isConnected){statsNote.id='statsNote';$('stats').after(statsNote);}
 const baseStatsNote='Email totals are unique across all contact sources. Verified refers to existing business-contact evidence, not mailbox deliverability. Restricted emails are counted separately.';
