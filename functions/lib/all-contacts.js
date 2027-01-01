@@ -499,7 +499,7 @@ export async function allContacts(request,db,user,stages={}) {
     const {results}=await db.prepare(exportRangeSql('',upper)+' SELECT '+fields.join(',')+' FROM classified ORDER BY email ASC LIMIT ? OFFSET ?').bind(size,(page-1)*size).all();
     return reply({rows:await annotateDns(db,results.map(row=>({...row,total}))),total,stages,user:user.email,providers:providerChoices});
   }
-  if(scopedSql===classifiedSql&&!['q','country','category','company','title'].some(key=>(p.get(key)||'').trim())&&p.get('source')!=='apify'){
+  if(!['emailKeyword','q','country','category','company','title'].some(key=>(p.get(key)||'').trim())&&p.get('source')!=='apify'){
     const count=await db.prepare(lightweightClassifiedSql+' SELECT count(*) AS total FROM classified'+where).bind(...args).first();
     const total=count.total;
     if((page-1)*size>=total)return reply({rows:[],total,stages,user:user.email,providers:providerChoices});
