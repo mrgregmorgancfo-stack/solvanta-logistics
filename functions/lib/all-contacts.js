@@ -13,7 +13,7 @@ export const directorySql = `WITH raw AS (
       CASE WHEN json_type(source,'$.product_match')='text' THEN json_extract(source,'$.product_match') END
     END, contact_name, job_title, phone,
     CASE WHEN restricted=1 THEN 'Restricted'
-         WHEN evidence='verified_business_domain' THEN 'Verified' ELSE 'Unverified' END,
+         WHEN evidence IN ('verified_business_domain','verified_public_business_email') THEN 'Verified' ELSE 'Unverified' END,
     evidence, 1, email
   FROM preview_intake
   UNION ALL
@@ -30,6 +30,14 @@ export const directorySql = `WITH raw AS (
       || source_rank || ':' || stable_id) AS selection
   FROM normalized GROUP BY email
 )`;
+
+// Lightweight, exact summary of the same normalized email and restriction rules as directorySql.
+export const directorySummarySql = `WITH raw AS (
+ SELECT lower(trim(email)) AS email,CASE WHEN do_not_contact=1 THEN 0 WHEN verification_status='verified' THEN 1 ELSE 2 END AS status_rank FROM supplier_directory WHERE email IS NOT NULL AND trim(email)<>''
+ UNION ALL SELECT lower(trim(email)),CASE WHEN restricted=1 THEN 0 WHEN evidence IN ('verified_business_domain','verified_public_business_email') THEN 1 ELSE 2 END FROM preview_intake WHERE trim(email)<>''
+ UNION ALL SELECT lower(trim(general_email)),2 FROM suppliers WHERE general_email IS NOT NULL AND trim(general_email)<>''
+), unique_emails AS (SELECT email,min(status_rank) AS status_rank FROM raw GROUP BY email)
+SELECT count(*) AS AllContacts,coalesce(sum(status_rank=1),0) AS Verified,coalesce(sum(status_rank=2),0) AS Unverified,coalesce(sum(status_rank=0),0) AS Restricted FROM unique_emails`;
 
 const fields = ['email','provider','company_name','contact_name','job_title','country','product_category','phone_e164','status','evidence'];
 const labels = ['Email','Email provider / domain','Company','Contact name','Job title','Country','Product category','Phone','Status','Evidence'];

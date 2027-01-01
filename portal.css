@@ -28,7 +28,10 @@ button:hover,.btn:hover{border-color:#af863b;box-shadow:0 2px 5px #14315415}
 #stats a,article,#shortcuts{border:1px solid #e0e6ef;border-radius:13px;background:white;box-shadow:0 3px 8px #12365e04;overflow:hidden}
 #stats a{padding:20px;color:#51647c;font-size:13px}
 #stats svg{float:right;color:#986e25}
-#stats b{display:block;font-size:31px;color:#0b2444;margin-top:9px}
+#stats b{display:block;font-size:clamp(20px,2.7vw,31px);color:#0b2444;margin-top:9px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#statsNote{color:#51647c;font-size:12px;margin:9px 0 0}
+#stats .stat-Verified b{color:#16635d}#stats .stat-Unverified b{color:#855b12}#stats .stat-Restricted b{color:#a12923}
+@media(max-width:760px){#stats b{font-size:clamp(20px,6vw,31px)}}
 #shortcuts:empty,footer:empty{display:none}
 #shortcuts{margin-top:20px;background:#123354;padding:22px}
 #shortcuts button{background:none;border:none;text-align:left;color:white;display:flex;align-items:center;gap:12px}

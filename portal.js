@@ -70,6 +70,9 @@ function ensureProviderCountMarkup(){
  }
 }
 ensureProviderCountMarkup();
+const statsNote=$('statsNote')||document.createElement('p');
+if(!statsNote.isConnected){statsNote.id='statsNote';$('stats').after(statsNote);}
+statsNote.hidden=true;statsNote.textContent='Email totals are unique across all contact sources. Verified refers to existing business-contact evidence, not mailbox deliverability. Restricted emails are counted separately.';
 function countText(id,value){const el=$(id);if(el)el.textContent=displayCount(value);}
 function updateProviderCountBadges(){
  countText('allProviderCount',catalogueStats?.total);
@@ -254,6 +257,7 @@ async function load(){
  const ticket=++serial;
  if(view==='AllContacts')prepareProviderCatalogue();
  for(const id of ['stats','shortcuts','actions','pager','content'])$(id).replaceChildren();
+ statsNote.hidden=true;
  $('title').textContent=names[view];
  $('heading').textContent=({Dashboard:'Recent procurement activity',Reports:'Pipeline by status',Audit:'Record revisions',Communication:'Drafts and internal notes',History:'Verified contacts · message metadata'})[view]||names[view];
  $('content').textContent='Loading…';
@@ -264,7 +268,15 @@ async function load(){
  stages=data.stages;
  rows=data.rows.map(r=>({...r,...JSON.parse(r.details||'{}')}));
  $('identity').textContent=data.user;
- if(data.stats)$('stats').innerHTML=Object.entries(data.stats).map(([k,n])=>`<a href="#${k}">${icon(k)}${({Suppliers:'Total suppliers',RFQ:'Active RFQs',Quotation:'Active quotations'})[k]||names[k]}<b>${n}</b></a>`).join('');
+ if(data.stats){
+   const contactKeys=['AllContacts','Verified','Unverified','Restricted'];
+   const statNames={AllContacts:'Total unique emails',Verified:'Verified emails',Unverified:'Unverified emails',Restricted:'Restricted emails',Suppliers:'Total suppliers',RFQ:'Active RFQs',Quotation:'Active quotations'};
+   $('stats').innerHTML=[...contactKeys,'Suppliers','RFQ','Quotation'].filter(k=>Object.hasOwn(data.stats,k)).map(k=>{
+     const n=data.stats[k],href=['Verified','Unverified','Restricted'].includes(k)?'#AllContacts?status='+k:'#'+k;
+     return `<a href="${href}" class="stat-${k}">${icon(k)}${statNames[k]}<b>${Number.isFinite(n)?n.toLocaleString():'—'}</b></a>`;
+   }).join('');
+   statsNote.hidden=!Object.hasOwn(data.stats,'AllContacts');
+ }
  if(view==='Dashboard')$('shortcuts').innerHTML=['Quotation','Catalogue','Order','Communication'].map(k=>`<button data-new="${k}">${icon(k)}${({Quotation:'Log quotation',Catalogue:'Add catalogue',Order:'Draft order',Communication:'Write draft'})[k]}</button>`).join('');
  if(stages[view]||view==='Dashboard')$('actions').innerHTML=`<button class="primary" data-new="${view==='Dashboard'?'RFQ':view}">＋ New ${view==='Dashboard'?'RFQ':view}</button>`;
  if(['Suppliers','Staff','Verified','Unverified','Restricted'].includes(view))$('actions').innerHTML=`<a class="btn" href="/admin#${view==='Staff'?'staff':'suppliers'}Tab">Manage in admin ↗</a>`;
@@ -334,12 +346,15 @@ $('contactsFilters').onsubmit=e=>{e.preventDefault();applyContactFilters();};
 $('resetContactFilters').onclick=()=>{$('contactsFilters').reset();$('query').value='';resetProviders();applyContactFilters();};
 $('exit').onclick=async()=>{try{const r=await fetch('/api/auth/logout',{method:'POST'});if(!r.ok)throw Error();location.replace('/admin');}catch{alert('Sign out failed. Please retry.');}};
 function route(){
- $('editor').close();view=location.hash.slice(1);if(!Object.hasOwn(names,view))view='Dashboard';
+ $('editor').close();const [routeName,routeQuery='']=location.hash.slice(1).split('?');view=routeName;if(!Object.hasOwn(names,view))view='Dashboard';
  document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+view));
  page=1;$('query').value='';contactFilters={};$('contactsFilters').reset();resetProviders();$('contactsFilters').hidden=view!=='AllContacts';
  $('query').placeholder=view==='AllContacts'?'Search all contacts':'Search records';
  $('query').setAttribute('aria-label',$('query').placeholder);
- load();
+ const routeStatus=new URLSearchParams(routeQuery).get('status');
+ if(view==='AllContacts'&&['Verified','Unverified','Restricted'].includes(routeStatus)){
+   $('contactsFilters').elements.status.value=routeStatus;applyContactFilters();
+ }else load();
 }
 window.onhashchange=route;
 window.onpageshow=e=>{if(e.persisted)location.reload();};

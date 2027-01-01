@@ -1,4 +1,4 @@
-import { allContacts } from './all-contacts.js';
+import { allContacts, directorySummarySql } from './all-contacts.js';
 const stages = {
   RFQ:['Draft','Open','Shared RFQ','Closed'],
   Quotation:['Received','Reviewing','Archived'],
@@ -74,10 +74,11 @@ export async function procurement(request,db,user){
     const rows=await db.prepare(`SELECT *,count(*) OVER() AS total FROM (${source}) WHERE (${search}) LIKE ? ${kind?'AND kind=?':''} ORDER BY ${order} LIMIT 25 OFFSET ?`).bind(...args,(page-1)*25).all();
     const result={rows:rows.results,total:rows.results[0]?.total||0,stages,user:user.email};
     if(view==='Dashboard'||view==='Reports'){
-      result.stats=await db.prepare(`SELECT (SELECT count(*) FROM suppliers) AS Suppliers,
-        (SELECT count(*) FROM preview_directory WHERE verification_status='verified' AND do_not_contact=0) AS Verified,
+      const contacts=await db.prepare(directorySummarySql).bind().first();
+      const activityStats=await db.prepare(`SELECT (SELECT count(*) FROM suppliers) AS Suppliers,
         count(CASE WHEN kind='RFQ' AND state!='Closed' THEN 1 END) AS RFQ,
-        count(CASE WHEN kind='Quotation' AND state!='Archived' THEN 1 END) AS Quotation FROM preview_current`).first();
+        count(CASE WHEN kind='Quotation' AND state!='Archived' THEN 1 END) AS Quotation FROM preview_current`).bind().first();
+      result.stats={...contacts,...activityStats};
     }
     return reply(result);
   } catch {return fail('Preview data unavailable. Check the preview schema and binding.',503);}

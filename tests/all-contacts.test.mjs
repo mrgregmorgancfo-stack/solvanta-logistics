@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {allContacts, csvCell, directorySql} from '../functions/lib/all-contacts.js';
+import {allContacts, csvCell, directorySql, directorySummarySql} from '../functions/lib/all-contacts.js';
 import {procurement} from '../functions/lib/procurement.js';
 
 function fixture(){
@@ -25,7 +25,7 @@ function fixture(){
   `);
   const add=sql.prepare("INSERT INTO preview_intake VALUES(?, 'Bulk', 'Japan', NULL, 'Manager', NULL, 'verified_business_domain', 0, '{}')");
   for(let i=0;i<30;i++) add.run('bulk'+String(i).padStart(2,'0')+'@example.test');
-  return {sql,db:{prepare(text){return {bind(...args){return {all:async()=>({results:sql.prepare(text).all(...args)}),first:async()=>sql.prepare(text).get(...args)}}}}}};
+  return {sql,db:{prepare(text){return {first:async()=>sql.prepare(text).get(),bind(...args){return {all:async()=>({results:sql.prepare(text).all(...args)}),first:async()=>sql.prepare(text).get(...args)}}}}}};
 }
 const admin={email:'admin@example.test',role:'admin'};
 const req=(qs='',method='GET')=>new Request('https://feature-supplier-management.solvanta-logistics.pages.dev/api/procurement?view=AllContacts&'+qs,{method});
@@ -277,4 +277,22 @@ test('provider count catalogue reflects applied facets, ignores inclusion, and m
   assert.ok(empty.providers.every(p=>p.contacts===0));
   assert.equal((await allContacts(req('format=providers&status=invalid'),db,admin)).status,400);
   assert.equal((await allContacts(req('format=providers'),db,{role:'supplier'})).status,403);
+});
+
+
+test('dashboard email summary matches exact deduplicated directory status totals',async()=>{
+  const {sql,db}=fixture();
+  sql.exec(`INSERT INTO preview_intake VALUES ('public@example.test',NULL,NULL,NULL,NULL,NULL,'verified_public_business_email',0,'test'),('heldpublic@example.test',NULL,NULL,NULL,NULL,NULL,'verified_public_business_email',1,'test');
+    CREATE TABLE preview_current(seq INTEGER,supplier_id TEXT,actor TEXT,title TEXT,kind TEXT,state TEXT,details TEXT);
+    CREATE TABLE staff_users(id TEXT PRIMARY KEY,email TEXT);`);
+  const expected={AllContacts:37,Verified:33,Unverified:2,Restricted:2};
+  assert.deepEqual({...sql.prepare(directorySummarySql).get()},expected);
+  const result=await procurement(new Request('https://feature-supplier-management.solvanta-logistics.pages.dev/api/procurement?view=Dashboard'),db,admin);
+  assert.equal(result.status,200);
+  const dashboard=await result.json();
+  for(const key of Object.keys(expected)) assert.equal(dashboard.stats[key],expected[key]);
+  for(const status of ['Verified','Unverified','Restricted']){
+    const list=await (await allContacts(req('status='+status),db,admin)).json();
+    assert.equal(list.total,expected[status]);
+  }
 });
