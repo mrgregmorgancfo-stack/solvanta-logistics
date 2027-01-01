@@ -183,6 +183,21 @@
       border: 1px solid var(--line);
     }
 
+    .tabs .contact-dashboard-link {
+      display: inline-flex;
+      align-items: center;
+      padding: 11px 16px;
+      border: 1px solid var(--navy);
+      border-radius: 8px;
+      background: var(--navy);
+      color: #fff;
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .tabs .contact-dashboard-link:hover,
+    .tabs .contact-dashboard-link:focus-visible { background: var(--navy-light); }
+
     .tabs button[aria-pressed="true"] {
       background: var(--navy);
       color: #fff;
@@ -405,7 +420,8 @@
         <button type="button" data-tab="createTab" aria-pressed="false">Create shipment</button>
         <button type="button" data-tab="invoiceTab" aria-pressed="false">Invoices</button>
         <button type="button" data-tab="staffTab" id="staffTabButton" aria-pressed="false">Staff management</button>
-      <button type="button" data-tab="suppliersTab" id="suppliersTabButton" class="hidden" aria-pressed="false">Supplier management</button>
+        <button type="button" data-tab="suppliersTab" id="suppliersTabButton" class="hidden" aria-pressed="false">Supplier management</button>
+        <a id="contactsDashboardButton" class="contact-dashboard-link hidden" href="/suppliers#AllContacts">Contacts</a>
       </nav>
 
       <section id="shipmentsTab" class="panel">
@@ -665,6 +681,6 @@
     </footer>
   </main>
 
-  <script src="/admin.js" defer></script>
+  <script src="/admin.js?v=contacts-link-1" defer></script>
 </body>
 </html>

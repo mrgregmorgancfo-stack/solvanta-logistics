@@ -106,7 +106,9 @@ function showLogin() {
 }
 
 function showDashboard() {
-  if (currentUser.role === "admin" && /^[a-z0-9-]+\.solvanta-logistics\.pages\.dev$/.test(location.hostname)) {
+  const previewAdmin = currentUser.role === "admin" && /^[a-z0-9-]+\.solvanta-logistics\.pages\.dev$/.test(location.hostname);
+  $("contactsDashboardButton")?.classList.toggle("hidden", !previewAdmin);
+  if (previewAdmin) {
     $("portalLink").hidden = false;
     if (["#staffTab","#suppliersTab"].includes(location.hash)) selectTab(location.hash.slice(1));
   }
