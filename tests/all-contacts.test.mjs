@@ -241,3 +241,40 @@ test('bulk known, matching search and Others form a complete, deduplicated union
   assert.equal((await page(['match:no-such-provider'])).total,0);
   assert.equal((await allContacts(req(select(['match:'])),db,admin)).status,400);
 });
+
+test('provider count catalogue reflects applied facets, ignores inclusion, and matches export totals',async()=>{
+  const {sql,db}=fixture();
+  const add=sql.prepare("INSERT INTO preview_intake VALUES(?, 'Count supplier', ?, NULL, NULL, NULL, 'verified_business_domain', ?, '{}')");
+  for(const [email,country,restricted] of [
+    ['a@gmail.com','China',1],['b@googlemail.com','China',0],['c@163.com','China',1],
+    ['d@126.com','Japan',0],['e@yahoo.co.jp','China',1],['f@custom.test','China',1],
+    ['legacy-no-at','China',1]
+  ])add.run(email,country,restricted);
+  const catalogue=async(extra={})=>(await(await allContacts(req(new URLSearchParams({format:'providers',...extra})),db,admin)).json());
+  const all=await catalogue();
+  assert.deepEqual(all.stats,{total:42,known:5,others:37});
+  assert.equal(all.providers.find(p=>p.name==='Gmail').contacts,2);
+  assert.equal(all.providers.find(p=>p.name.startsWith('NetEase')).contacts,2);
+  assert.equal(all.providers.find(p=>p.name==='Hotmail').contacts,0);
+  assert.equal(all.domains.find(d=>d.domain==='gmail.com').contacts,1);
+  assert.equal(all.domains.find(d=>d.domain==='').selectable,false);
+  assert.equal(all.domains.reduce((n,d)=>n+d.contacts,0),42);
+  const selected=JSON.stringify(['brand:netease']);
+  const facets={country:'China',status:'Restricted',excludeProviders:'gmail'};
+  const filtered=await catalogue({...facets,includeProviders:selected,provider:'Gmail'});
+  assert.deepEqual(filtered.stats,{total:5,known:2,others:3});
+  assert.equal(filtered.providers.find(p=>p.name==='Gmail').contacts,0);
+  assert.equal(filtered.providers.find(p=>p.name.startsWith('NetEase')).contacts,1);
+  assert.equal(filtered.providers.find(p=>p.name==='Yahoo').contacts,1);
+  const netease=await(await allContacts(req(new URLSearchParams({...facets,includeProviders:selected})),db,admin)).json();
+  assert.equal(netease.total,filtered.providers.find(p=>p.name.startsWith('NetEase')).contacts);
+  const others=await(await allContacts(req(new URLSearchParams({...facets,includeProviders:'["others"]',format:'txt'})),db,admin)).text();
+  assert.equal(others.trim().split('\n').length,filtered.stats.others);
+  const q=await catalogue({q:'netease'});
+  assert.deepEqual(q.stats,{total:2,known:2,others:0});
+  const empty=await catalogue({country:'Unlisted'});
+  assert.deepEqual(empty.stats,{total:0,known:0,others:0});
+  assert.ok(empty.providers.every(p=>p.contacts===0));
+  assert.equal((await allContacts(req('format=providers&status=invalid'),db,admin)).status,400);
+  assert.equal((await allContacts(req('format=providers'),db,{role:'supplier'})).status,403);
+});

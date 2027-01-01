@@ -270,9 +270,21 @@ export async function allContacts(request,db,user,stages={}) {
   const p=new URL(request.url).searchParams;
   const format=p.get('format')||'';
   if(format==='providers') {
-    // One lazy catalog read per open page; includes actual business email domains.
-    const {results}=await db.prepare(directorySql+' SELECT '+domainSql+' AS domain,count(*) AS contacts FROM directory GROUP BY domain ORDER BY contacts DESC, domain').bind().all();
-    return reply({providers:providerChoices,domains:results.filter(r=>isDomain(r.domain)).map(r=>({domain:r.domain,contacts:r.contacts}))});
+    // Facet counts use the same deduplicated directory and applied non-provider
+    // filters as exports. Ignore inclusion selections to keep other providers discoverable.
+    const facetParams=new URLSearchParams(p);
+    facetParams.delete('includeProviders');facetParams.delete('provider');
+    let facet;
+    try{facet=filters(facetParams);}catch(e){return reply({error:e.message},400);}
+    const {results}=await db.prepare(classifiedSql+' SELECT domain,count(*) AS contacts FROM classified'+facet.where+' GROUP BY domain ORDER BY contacts DESC, domain').bind(...facet.args).all();
+    const domains=results.map(r=>({domain:r.domain,contacts:r.contacts,selectable:isDomain(r.domain)}));
+    const counts=new Map(domains.map(d=>[d.domain,d.contacts]));
+    const known=knownMailboxDomains.reduce((n,d)=>n+(counts.get(d)||0),0);
+    const total=domains.reduce((n,d)=>n+d.contacts,0);
+    return reply({
+      providers:providerChoices.map(provider=>({...provider,contacts:provider.domains.reduce((n,d)=>n+(counts.get(d)||0),0)})),
+      domains,stats:{total,known,others:total-known}
+    });
   }
   let filter;
   try { filter=filters(p); } catch(e) { return reply({error:e.message},400); }

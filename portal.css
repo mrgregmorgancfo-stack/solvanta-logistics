@@ -122,3 +122,13 @@ textarea{min-height:100px}#error{color:#a12923}
 .provider-others-choice input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:#12365e}
 .provider-choice-list label:has(input:disabled){cursor:default}
 .provider-choice-list input:disabled{cursor:default}
+
+.provider-count{display:inline-block;flex:0 0 auto;width:auto!important;margin:0!important;padding:2px 7px;border-radius:12px;background:#e8eff8;color:#12365e;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.5;white-space:nowrap}
+.provider-choice-list .provider-option-main{flex:1;min-width:0;margin:0;width:auto}
+.provider-choice-list .provider-option-title{display:flex;gap:6px;align-items:flex-start;justify-content:space-between;width:100%;margin:0}
+.provider-option-title .provider-option-name{min-width:0;overflow-wrap:anywhere;flex:1}
+.provider-count-status{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:#52637b;font-size:12px;margin:10px 0 0}
+.provider-count-status button{padding:4px 9px;font-size:12px}
+.provider-count-status button:disabled{opacity:.55;cursor:default}
+.provider-bulk-actions .provider-count{margin-left:3px!important}
+.provider-options .exclude-count{margin-left:3px!important}

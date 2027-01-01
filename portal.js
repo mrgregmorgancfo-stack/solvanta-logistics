@@ -22,7 +22,55 @@ const paths=[
 const icon=k=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[Object.keys(names).indexOf(k)]}"/></svg>`;
 $('nav').innerHTML=Object.entries(groups).map(([g,keys])=>'<strong>'+g+'</strong>'+keys.map(k=>`<a href="#${k}">${icon(k)}${names[k]}</a>`).join('')).join('');
 let view,page,rows,stages,serial=0;
-let contactFilters={},knownProviders=[],providerCatalogue=null,cataloguePending=false;
+let contactFilters={},knownProviders=[],providerCatalogue=null,cataloguePending=false,catalogueStats=null,catalogueKey='',catalogueRequest=0,catalogueFailed=false;
+let domainCounts=new Map(),brandCounts=new Map();
+const catalogueCache=new Map();
+const facetKeys=['q','status','country','category','company','title','excludeProviders','excludeDomains'];
+const catalogueParams=()=>Object.fromEntries([['view','AllContacts'],['format','providers'],...facetKeys.filter(k=>contactFilters[k]).map(k=>[k,contactFilters[k]])]);
+const catalogueScope=()=>new URLSearchParams(catalogueParams()).toString();
+const displayCount=n=>n==null?'—':n.toLocaleString();
+function selectedEmailCount(keys){
+ if(!catalogueStats||!providerCatalogue)return null;
+ if(!keys.length)return catalogueStats.total;
+ const chosen=new Set(keys),known=new Set(knownProviders.flatMap(p=>p.domains)),included=new Set(),terms=[];
+ if(chosen.has('known:all')&&chosen.has('others'))return catalogueStats.total;
+ if(chosen.has('known:all'))for(const d of known)included.add(d);
+ for(const key of chosen){
+   if(key.startsWith('brand:')){
+     const p=knownProviders.find(p=>'brand:'+p.aliases[0]===key);
+     for(const domain of p?.domains||[])included.add(domain);
+   }else if(key.startsWith('domain:'))included.add(key.slice(7));
+   else if(key.startsWith('match:')){
+     const term=key.slice(6);terms.push(term);
+     for(const p of knownProviders)if(matchesProvider(p,term))for(const domain of p.domains)included.add(domain);
+   }
+ }
+ return providerCatalogue.reduce((n,d)=>n+((included.has(d.domain)||(chosen.has('others')&&!known.has(d.domain))||terms.some(term=>d.domain.includes(term)))?d.contacts:0),0);
+}
+function updateProviderCountBadges(){
+ $('allProviderCount').textContent=displayCount(catalogueStats?.total);
+ $('knownProviderCount').textContent=displayCount(catalogueStats?.known);
+ $('otherProviderCount').textContent=displayCount(catalogueStats?.others);
+ const term=providerSearchTerm();
+ $('matchingProviderCount').textContent=displayCount(term?selectedEmailCount(['match:'+term]):null);
+ for(const el of document.querySelectorAll('[data-exclude-count]'))el.textContent=displayCount(catalogueStats?brandCounts.get(el.dataset.excludeCount)??0:null);
+ $('refreshProviderCounts').disabled=cataloguePending;
+ $('providerCountsStatus').textContent=catalogueStats?'Counts reflect the applied filters.':catalogueFailed?'Counts unavailable. Use Refresh counts to retry.':'Loading provider counts…';
+}
+function installCatalogue(data){
+ providerCatalogue=data.domains;catalogueStats=data.stats;
+ domainCounts=new Map(data.domains.map(d=>[d.domain,d.contacts]));
+ brandCounts=new Map(data.providers.map(p=>[p.aliases[0],p.contacts]));
+ knownProviders=data.providers;
+}
+function prepareProviderCatalogue(){
+ const key=catalogueScope();
+ if(catalogueKey===key)return;
+ catalogueKey=key;catalogueRequest++;cataloguePending=false;catalogueFailed=false;providerCatalogue=null;catalogueStats=null;domainCounts=new Map();brandCounts=new Map();
+ const cached=catalogueCache.get(key);
+ if(cached)installCatalogue(cached);
+ providerSuggestions();showProviderSelections();
+}
 const selectedProviders=new Map();
 const providerSelection=()=>JSON.stringify([...selectedProviders.keys()].sort());
 const providerTerm=()=>selectedProviders.size?'':$('providerSearch').value.trim();
@@ -60,7 +108,8 @@ function showProviderSelections(){
  wrap.replaceChildren();
  const count=document.createElement('span');
  count.className='selection-count';
- count.textContent=selectedProviders.size?selectedProviders.size+' selected':'No providers selected — all included.';
+ const emails=selectedEmailCount([...selectedProviders.keys()]);
+ count.textContent=selectedProviders.size?selectedProviders.size+' selected'+(emails==null?' · counting emails…':' · '+displayCount(emails)+' unique emails'):'No providers selected'+(emails==null?' — all included.':' · '+displayCount(emails)+' emails available');
  wrap.append(count);
  for(const [key,name] of selectedProviders){
    const b=document.createElement('button');b.type='button';b.textContent=name+' ×';b.setAttribute('aria-label','Remove '+name);
@@ -70,20 +119,24 @@ function showProviderSelections(){
 }
 function providerSuggestions(){
  const term=providerSearchTerm();
+ updateProviderCountBadges();
  $('selectAllMatchingProviders').disabled=!term||selectedProviders.has('match:'+term);
  const brands=knownProviders.filter(p=>!term||matchesProvider(p,term));
- const domainMatches=(providerCatalogue||[]).filter(p=>!term||p.domain.includes(term)).slice(0,term?60:20);
- const choices=brands.map(p=>({key:'brand:'+p.aliases[0],name:p.name,detail:p.domains.slice(0,3).join(', ')+(p.domains.length>3?' …':'')}));
+ const domainMatches=(providerCatalogue||[]).filter(p=>p.selectable&&(!term||p.domain.includes(term))).slice(0,term?60:20);
+ const choices=brands.map(p=>({key:'brand:'+p.aliases[0],name:p.name,detail:p.domains.slice(0,3).join(', ')+(p.domains.length>3?' …':''),contacts:catalogueStats?(brandCounts.get(p.aliases[0])??0):null}));
  const exactDomain=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(term);
- if(term&&exactDomain&&!domainMatches.some(p=>p.domain===term))choices.push({key:'domain:'+term,name:term,detail:'Exact domain'});
- for(const p of domainMatches)choices.push({key:'domain:'+p.domain,name:p.domain,detail:p.contacts.toLocaleString()+' contacts · exact domain'});
+ if(term&&exactDomain&&!domainMatches.some(p=>p.domain===term))choices.push({key:'domain:'+term,name:term,detail:'Exact domain',contacts:catalogueStats?(domainCounts.get(term)??0):null});
+ for(const p of domainMatches)choices.push({key:'domain:'+p.domain,name:p.domain,detail:'Exact domain',contacts:p.contacts});
  const list=$('providerOptions');
  list.replaceChildren();
  for(const choice of choices){
-   const label=document.createElement('label'),box=document.createElement('input'),name=document.createElement('span'),detail=document.createElement('small');
+   const label=document.createElement('label'),box=document.createElement('input'),name=document.createElement('span'),title=document.createElement('span'),labelText=document.createElement('span'),badge=document.createElement('span'),detail=document.createElement('small');
    const covered=bulkCovered(choice);
    box.type='checkbox';box.value=choice.key;box.checked=selectedProviders.has(choice.key)||covered;box.disabled=covered;
-   name.textContent=choice.name;detail.textContent=choice.detail+(covered?' · included by bulk selection':'');name.append(detail);
+   name.className='provider-option-main';title.className='provider-option-title';labelText.className='provider-option-name';badge.className='provider-count';
+   labelText.textContent=choice.name;badge.textContent=displayCount(choice.contacts);
+   badge.setAttribute('aria-label',choice.contacts==null?'Count unavailable':choice.contacts+' available emails');
+   title.append(labelText,badge);detail.textContent=choice.detail+(covered?' · included by bulk selection':'');name.append(title,detail);
    box.setAttribute('aria-label',choice.name+(choice.key.startsWith('domain:')?' (exact domain)':''));
    box.onchange=()=>{
      if(box.checked){
@@ -95,13 +148,26 @@ function providerSuggestions(){
  }
  if(!choices.length){const note=document.createElement('span');note.className='selection-info';note.textContent=cataloguePending?'Loading email domains…':'No matching options. Try a provider name or an exact email domain.';list.append(note);}
 }
-async function loadProviderCatalogue(){
- if(providerCatalogue||cataloguePending)return;
- cataloguePending=true;
- try{const data=await api({view:'AllContacts',format:'providers'});knownProviders=data.providers;providerCatalogue=data.domains;}
- catch{/* Named providers and exact manual domains remain available. */}
- finally{cataloguePending=false;providerSuggestions();}
+async function loadProviderCatalogue(force=false){
+ if(view!=='AllContacts')return;
+ prepareProviderCatalogue();
+ if(cataloguePending||(!force&&providerCatalogue))return;
+ const key=catalogueKey,request=++catalogueRequest;
+ cataloguePending=true;catalogueFailed=false;
+ providerSuggestions();
+ try{
+   const data=await api(catalogueParams());
+   if(request!==catalogueRequest||key!==catalogueScope())return;
+   catalogueCache.delete(key);catalogueCache.set(key,data);
+   if(catalogueCache.size>3)catalogueCache.delete(catalogueCache.keys().next().value);
+   installCatalogue(data);
+ }catch{
+   if(request===catalogueRequest){catalogueFailed=true;providerCatalogue=null;catalogueStats=null;}
+ }finally{
+   if(request===catalogueRequest){cataloguePending=false;providerSuggestions();showProviderSelections();}
+ }
 }
+$('refreshProviderCounts').onclick=()=>loadProviderCatalogue(true);
 function resetProviders(){
  selectedProviders.clear();$('providerSearch').value='';showProviderSelections();providerSuggestions();syncProviderPending();
 }
@@ -162,6 +228,7 @@ function cell(r,k){
 }
 async function load(){
  const ticket=++serial;
+ if(view==='AllContacts')prepareProviderCatalogue();
  for(const id of ['stats','shortcuts','actions','pager','content'])$(id).replaceChildren();
  $('title').textContent=names[view];
  $('heading').textContent=({Dashboard:'Recent procurement activity',Reports:'Pipeline by status',Audit:'Record revisions',Communication:'Drafts and internal notes',History:'Verified contacts · message metadata'})[view]||names[view];
@@ -180,7 +247,7 @@ async function load(){
  if(['Dashboard','Quotation','Catalogue'].includes(view))$('actions').innerHTML+='<button id="inbox">Supplier submissions</button>';
  if(view==='Verified')$('actions').innerHTML+='<button id="access">Supplier access</button>';
  if(view==='AllContacts'){
-   knownProviders=data.providers||knownProviders;providerSuggestions();showProviderSelections();
+   if(!catalogueStats)knownProviders=data.providers||knownProviders;providerSuggestions();showProviderSelections();loadProviderCatalogue();
    const link=format=>'/api/procurement?'+new URLSearchParams({view,...contactFilters,format});
    $('actions').innerHTML='<a class="btn" data-contact-export href="'+esc(link('csv'))+'">Export CSV</a><a class="btn" data-contact-export href="'+esc(link('txt'))+'">Export TXT</a>';
    syncProviderPending();

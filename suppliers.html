@@ -27,28 +27,29 @@
 <button type="button" id="clearIncludedProviders">Clear selection</button>
 </div>
 <div class="provider-bulk-actions">
-<button type="button" id="selectAllProviders">Select all (including Others)</button>
-<button type="button" id="selectAllKnownProviders">Select all known providers</button>
-<button type="button" id="selectAllMatchingProviders" disabled>Select all matching search</button>
-<label class="provider-others-choice"><input type="checkbox" id="selectOtherProviders"> Others (not in known providers)</label>
+<button type="button" id="selectAllProviders">Select all (including Others) <span id="allProviderCount" class="provider-count">—</span></button>
+<button type="button" id="selectAllKnownProviders">Select all known providers <span id="knownProviderCount" class="provider-count">—</span></button>
+<button type="button" id="selectAllMatchingProviders" disabled>Select all matching search <span id="matchingProviderCount" class="provider-count">—</span></button>
+<label class="provider-others-choice"><input type="checkbox" id="selectOtherProviders"> Others (not in known providers) <span id="otherProviderCount" class="provider-count">—</span></label>
 </div>
+<div class="provider-count-status"><span id="providerCountsStatus" role="status">Loading provider counts…</span><button id="refreshProviderCounts" type="button">Refresh counts</button></div>
 <div id="providerSelected" class="provider-selected" aria-live="polite"><span>No providers selected — all included.</span></div>
 <div id="providerOptions" class="provider-choice-list" role="group" aria-label="Available providers and domains"></div>
-<p id="provider-search-help">Choose individual providers, all known providers, every matching search result, or Others (business and other unrecognized domains). Combine selections, then apply filters. Remove a bulk selection to choose its covered providers individually.</p>
+<p id="provider-search-help">Choose individual providers, all known providers, every matching search result, or Others. Counts reflect applied search, status and other filters, including exclusions. Combine selections, then apply filters; overlapping addresses are counted once.</p>
 <p id="providerPending" role="status" hidden>Apply filters to update the results and exports.</p>
 </fieldset>
 <fieldset class="provider-filter">
 <legend>Exclude email providers</legend>
 <div class="provider-options">
-<label><input type="checkbox" name="excludeProvider" value="gmail"> Gmail</label>
-<label><input type="checkbox" name="excludeProvider" value="yahoo"> Yahoo</label>
-<label><input type="checkbox" name="excludeProvider" value="hotmail"> Hotmail</label>
-<label><input type="checkbox" name="excludeProvider" value="outlook"> Outlook / Live / MSN</label>
-<label><input type="checkbox" name="excludeProvider" value="icloud"> iCloud</label>
-<label><input type="checkbox" name="excludeProvider" value="aol"> AOL</label>
-<label><input type="checkbox" name="excludeProvider" value="proton"> Proton Mail</label>
-<label><input type="checkbox" name="excludeProvider" value="qq"> QQ</label>
-<label><input type="checkbox" name="excludeProvider" value="netease"> 163 / 126 Mail</label>
+<label><input type="checkbox" name="excludeProvider" value="gmail"> Gmail <span class="provider-count exclude-count" data-exclude-count="gmail">—</span></label>
+<label><input type="checkbox" name="excludeProvider" value="yahoo"> Yahoo <span class="provider-count exclude-count" data-exclude-count="yahoo">—</span></label>
+<label><input type="checkbox" name="excludeProvider" value="hotmail"> Hotmail <span class="provider-count exclude-count" data-exclude-count="hotmail">—</span></label>
+<label><input type="checkbox" name="excludeProvider" value="outlook"> Outlook / Live / MSN <span class="provider-count exclude-count" data-exclude-count="outlook">—</span></label>
+<label><input type="checkbox" name="excludeProvider" value="icloud"> iCloud <span class="provider-count exclude-count" data-exclude-count="icloud">—</span></label>
+<label><input type="checkbox" name="excludeProvider" value="aol"> AOL <span class="provider-count exclude-count" data-exclude-count="aol">—</span></label>
+<label><input type="checkbox" name="excludeProvider" value="proton"> Proton Mail <span class="provider-count exclude-count" data-exclude-count="proton">—</span></label>
+<label><input type="checkbox" name="excludeProvider" value="qq"> QQ <span class="provider-count exclude-count" data-exclude-count="qq">—</span></label>
+<label><input type="checkbox" name="excludeProvider" value="netease"> 163 / 126 Mail <span class="provider-count exclude-count" data-exclude-count="netease">—</span></label>
 </div>
 <label class="custom-domains">Other email domains<input name="excludeDomains" maxlength="1500" placeholder="e.g. mail.com, gmx.de" autocomplete="off" spellcheck="false" aria-describedby="provider-help"></label>
 <p id="provider-help">Select any combination, or enter exact domains separated by commas. Exclusions apply to the directory and both exports, not the saved contacts.</p>
