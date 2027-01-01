@@ -318,7 +318,7 @@ export function scopedClassifiedSql(params,range=null){
   // Email-only conditions depend solely on the normalized address, so they
   // can be evaluated directly in every source before deduplicating. Avoid a
   // second scan/materialized target set for keyword searches on millions of rows.
-  if(!isApify&&(params.get('emailKeyword')||'').trim()){
+  if(!isApify&&positiveAddressFilter(params)){
     const predicate=column=>{
       const normalized=`lower(trim(${column}))`;
       const domain=`CASE WHEN instr(${normalized},'@')>0 THEN substr(${normalized},instr(${normalized},'@')+1) ELSE '' END`;
@@ -327,7 +327,9 @@ export function scopedClassifiedSql(params,range=null){
       // Exact per-part conditions still determine the final result.
       const pre=terms.map(term=>`instr(${normalized},${sqlLiteral(term)})>0`).join(' OR ');
       const limits=range?[range[0]===null?'':normalized+'>='+sqlLiteral(range[0]),range[1]===null?'':normalized+'<'+sqlLiteral(range[1])]:[];
-      return [...limits,pre?'('+pre+')':'',...emailKeywordConditions(params,true,normalized,domain).conditions].filter(Boolean).join(' AND ');
+      const prefixes=affixTerms(params,'emailPrefix').map(term=>`(${normalized}>=${sqlLiteral(term)} AND ${normalized}<${sqlLiteral(prefixUpper(term))})`);
+      const suffixes=affixTerms(params,'domainSuffix').map(term=>`(${domain}=${sqlLiteral(term)} OR substr(${domain},-${term.length+1})=${sqlLiteral('.'+term)})`);
+      return [...limits,prefixes.length?'('+prefixes.join(' OR ')+')':'',suffixes.length?'('+suffixes.join(' OR ')+')':'',pre?'('+pre+')':'',...emailKeywordConditions(params,true,normalized,domain).conditions].filter(Boolean).join(' AND ');
     };
     return classifiedSql
       .replace('FROM supplier_directory\n  UNION ALL','FROM supplier_directory WHERE '+predicate('email')+'\n  UNION ALL')
@@ -463,13 +465,18 @@ export async function exportBatch(db,filter,format,cursor,recordBatch=false,batc
 // source uses the same boundaries, so cross-source deduplication is unchanged.
 const searchBoundaries=[null,'b','c','d','g','k','o','s','u',null];
 const searchRanges=searchBoundaries.slice(0,-1).map((v,i)=>[v,searchBoundaries[i+1]]);
-const boundedKeyword=p=>(p.get('emailKeyword')||'').trim()&&p.get('source')!=='apify';
+const prefixUpper=term=>term.slice(0,-1)+String.fromCharCode(term.charCodeAt(term.length-1)+1);
+const positiveAddressFilter=p=>Boolean((p.get('emailKeyword')||'').split(',').some(term=>term.trim())||affixTerms(p,'emailPrefix').length||affixTerms(p,'domainSuffix').length);
+function relevantRanges(p){
+ const prefixes=affixTerms(p,'emailPrefix');
+ return prefixes.length?searchRanges.filter(([lo,hi])=>prefixes.some(term=>(hi===null||term<hi)&&(lo===null||prefixUpper(term)>lo))):searchRanges;
+}
 function rangePredicate(column,range){
  const key=`lower(trim(${column}))`;
  return [range[0]===null?'':key+'>='+sqlLiteral(range[0]),range[1]===null?'':key+'<'+sqlLiteral(range[1])].filter(Boolean).join(' AND ')||'1';
 }
 function boundedSql(p,range,filter){
- if(boundedKeyword(p)||p.get('source')==='apify')return scopedClassifiedSql(p,range);
+ if(positiveAddressFilter(p)||p.get('source')==='apify')return scopedClassifiedSql(p,range);
  const rangeFor=column=>rangePredicate(column,range);
  if(!filter.requiresMetadata)return lightweightClassifiedSql
   .replace('FROM supplier_directory WHERE ',()=> 'FROM supplier_directory WHERE '+rangeFor('email')+' AND ')
@@ -492,7 +499,8 @@ async function rangeMap(items,fn){
  return out;
 }
 async function boundedContactPage(db,p,filter,sort,page,stages,user){
- const ranges=sort==='email-desc'?[...searchRanges].reverse():searchRanges;
+ const matchingRanges=relevantRanges(p);
+ const ranges=sort==='email-desc'?[...matchingRanges].reverse():matchingRanges;
  const totals=await rangeMap(ranges,async range=>{
   const sql=boundedSql(p,range,filter);
   const count=await db.prepare(sql+' SELECT count(*) AS total FROM classified'+filter.where).bind(...filter.args).first();
@@ -529,7 +537,7 @@ export async function allContacts(request,db,user,stages={}) {
     try{facet=filters(facetParams);}catch(e){return reply({error:e.message},400);}
     let results;
     if(facet.where){
-      const groups=await rangeMap(searchRanges,async range=>(await db.prepare(boundedSql(facetParams,range,facet)+' SELECT domain,count(*) AS contacts FROM classified'+facet.where+' GROUP BY domain').bind(...facet.args).all()).results);
+      const groups=await rangeMap(relevantRanges(facetParams),async range=>(await db.prepare(boundedSql(facetParams,range,facet)+' SELECT domain,count(*) AS contacts FROM classified'+facet.where+' GROUP BY domain').bind(...facet.args).all()).results);
       const sums=new Map();
       for(const rows of groups)for(const row of rows)sums.set(row.domain,(sums.get(row.domain)||0)+Number(row.contacts));
       results=[...sums].map(([domain,contacts])=>({domain,contacts})).sort((a,b)=>b.contacts-a.contacts||a.domain.localeCompare(b.domain));
@@ -567,7 +575,7 @@ export async function allContacts(request,db,user,stages={}) {
     let results=[];
     if(where){
       const exportFilter={...filter,requiresMetadata:format==='csv'||filter.requiresMetadata};
-      for(const range of searchRanges){
+      for(const range of relevantRanges(p)){
         const sql=boundedSql(p,range,exportFilter);
         const {results:part}=await db.prepare(sql+' SELECT '+(format==='txt'?'email':fields.join(','))+' FROM classified'+where+' LIMIT ?').bind(...args,exportBatchSize+1-results.length).all();
         results.push(...part);
