@@ -127,6 +127,19 @@ const sqlLiteral=value=>"'"+value.replaceAll("'","''")+"'";
 const domainSql="CASE WHEN instr(email,'@')>0 THEN substr(email,instr(email,'@')+1) ELSE '' END";
 const providerCase='CASE '+providerChoices.map(p=>'WHEN domain IN ('+p.domains.map(sqlLiteral).join(',')+') THEN '+sqlLiteral(p.name)).join(' ')+" ELSE coalesce(nullif(domain,''),'Unknown domain') END";
 export const classifiedSql=directorySql+', email_domains AS (SELECT *, '+domainSql+' AS domain FROM directory), classified AS (SELECT *, '+providerCase+' AS provider FROM email_domains)';
+// Address/status/DNS/provider filters do not need the full contact metadata
+// during counting. Preserve the exact same normalized deduplication and status
+// precedence while keeping the large intermediate result compact.
+const lightweightClassifiedSql=directorySummarySql.split('\nSELECT count(*)')[0]
+  +", directory AS (SELECT email,CASE status_rank WHEN 0 THEN 'Restricted' WHEN 1 THEN 'Verified' ELSE 'Unverified' END AS status FROM unique_emails)"
+  +classifiedSql.slice(classifiedSql.indexOf(', email_domains AS'));
+function keysClassifiedSql(){
+  const match=column=>`lower(trim(${column})) IN (SELECT value FROM json_each(?1))`;
+  return classifiedSql
+    .replace('FROM supplier_directory\n  UNION ALL','FROM supplier_directory WHERE '+match('email')+'\n  UNION ALL')
+    .replace('FROM preview_intake\n  UNION ALL','FROM preview_intake WHERE '+match('email')+'\n  UNION ALL')
+    .replace('FROM suppliers\n), normalized','FROM suppliers WHERE '+match('general_email')+'\n), normalized');
+}
 const orderBy=Object.freeze({
   'email-asc':'email ASC','email-desc':'email DESC',
   'provider-asc':'provider COLLATE NOCASE ASC, domain COLLATE NOCASE ASC, email ASC',
@@ -469,6 +482,14 @@ export async function allContacts(request,db,user,stages={}) {
     const bound=await db.prepare("SELECT count(*) AS n,max(email) AS upper FROM (SELECT DISTINCT lower(trim(email)) AS email FROM preview_intake WHERE lower(trim(email))>'' ORDER BY lower(trim(email)) LIMIT ?)").bind(limit).first();
     const upper=bound.n===limit?bound.upper:null;
     const {results}=await db.prepare(exportRangeSql('',upper)+' SELECT '+fields.join(',')+' FROM classified ORDER BY email ASC LIMIT ? OFFSET ?').bind(size,(page-1)*size).all();
+    return reply({rows:await annotateDns(db,results.map(row=>({...row,total}))),total,stages,user:user.email,providers:providerChoices});
+  }
+  if(!['q','country','category','company','title'].some(key=>(p.get(key)||'').trim())&&p.get('source')!=='apify'){
+    const count=await db.prepare(lightweightClassifiedSql+' SELECT count(*) AS total FROM classified'+where).bind(...args).first();
+    const total=count.total;
+    if((page-1)*size>=total)return reply({rows:[],total,stages,user:user.email,providers:providerChoices});
+    const {results:keys}=await db.prepare(lightweightClassifiedSql+' SELECT email FROM classified'+where+order+' LIMIT ? OFFSET ?').bind(...args,size,(page-1)*size).all();
+    const {results}=await db.prepare(keysClassifiedSql()+' SELECT '+fields.join(',')+' FROM classified'+order).bind(JSON.stringify(keys.map(row=>row.email))).all();
     return reply({rows:await annotateDns(db,results.map(row=>({...row,total}))),total,stages,user:user.email,providers:providerChoices});
   }
   const query=scopedSql+' SELECT '+fields.join(',')+', count(*) OVER() AS total FROM classified'+where+order+' LIMIT ? OFFSET ?';
