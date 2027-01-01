@@ -297,11 +297,29 @@ function applyContactFilters(){
  $('providerPending').hidden=true;page=1;load();
 }
 async function api(params,body){
- const r=await fetch('/api/procurement?'+new URLSearchParams(params),{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
- if(r.status===401||r.status===403){$('editor').close();$('identity').textContent='';throw Error('Sign in as an administrator on the Solvanta administrator portal.');}
- const data=await r.json();
- if(!r.ok)throw Error(data.error||'Request failed');
- return data;
+ // Only retry safe reads. Never replay a supplier/procurement mutation.
+ const attempts=body?1:3;
+ let lastError;
+ for(let attempt=0;attempt<attempts;attempt++){
+  let r;
+  try{
+   r=await fetch('/api/procurement?'+new URLSearchParams(params),{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+  }catch(error){
+   lastError=error;
+   if(attempt+1===attempts)throw error;
+   await new Promise(resolve=>setTimeout(resolve,350*(2**attempt)));continue;
+  }
+  if(r.status===401||r.status===403){$('editor').close();$('identity').textContent='';throw Error('Sign in as an administrator on the Solvanta administrator portal.');}
+  if(!body&&[429,502,503,504].includes(r.status)&&attempt+1<attempts){
+   const retryAfter=Number(r.headers.get('Retry-After'));
+   await new Promise(resolve=>setTimeout(resolve,Math.max(350*(2**attempt),Number.isFinite(retryAfter)?Math.min(5000,retryAfter*1000):0)));
+   continue;
+  }
+  const data=await r.json();
+  if(!r.ok)throw Error(data.error||'Request failed');
+  return data;
+ }
+ throw lastError||Error('Request failed');
 }
 const headings={format_review:'Email format',dns_status:'DNS / MX result',provider:'Email provider / domain',company_name:'Supplier',contact_name:'Name',phone_e164:'Phone',product_category:'Category',procurement_status:'Status',general_email:'Company email',recorded:'Updated (UTC)',kind:'Type',state:'Status',title:'Subject',revision:'Version',created_at:'Time (UTC)',date:'Due / valid until'};
 const columns={
