@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'">
+<title>Supplier sign in · Solvanta Logistics</title>
+<link rel="stylesheet" href="/portal.css"><script src="/partner.js" defer></script>
+</head><body class="partner">
+<header><b>SOLVANTA LOGISTICS</b><span class="tag">Supplier portal</span></header>
+<article><form id="login" method="post">
+<h1 id="heading">Supplier sign in</h1>
+<p>Use the business email linked to your supplier account.</p>
+<label>Business email<input type="email" name="email" required autocomplete="username" maxlength="254"></label>
+<label id="activation" hidden>Activation code<input name="code" autocomplete="one-time-code" disabled></label>
+<label>Password<input type="password" required name="password" autocomplete="current-password" minlength="12" maxlength="128"></label>
+<button class="primary" id="submit">Sign in</button>
+<button type="button" id="toggle">Activate account</button>
+<p>For access or password assistance, contact your Solvanta procurement representative.</p>
+</form>
+<div id="profile" hidden><h1 id="company"></h1><p id="email"></p><p id="details"></p><button id="logout">Sign out</button></div>
+<p id="notice" role="status"></p></article><section id="workspace" hidden><div class="line"><h2>Supplier dashboard</h2><button id="refresh">Refresh</button></div><div id="tabs"></div><div id="records"></div></section></body></html>
+

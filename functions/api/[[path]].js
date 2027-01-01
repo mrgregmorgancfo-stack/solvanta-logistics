@@ -427,6 +427,17 @@ export async function onRequest(context) {
     return fail("Request origin rejected.", 403);
   }
 
+  if (path.startsWith("partner/")) {
+    if (url.origin !== "https://solvantalogistics.com" && !/^https:\/\/[a-z0-9-]+\.solvanta-logistics\.pages\.dev$/.test(url.origin)) return fail("Portal unavailable.",403);
+    const { partner } = await import("../lib/partner.js");
+    const isRestricted=url.origin==="https://solvantalogistics.com"?async email=>{
+      if(!env.CONTACTS_DB)return true;
+      const row=await env.CONTACTS_DB.prepare("SELECT 1 AS blocked FROM preview_intake WHERE lower(trim(email))=? AND restricted=1 UNION ALL SELECT 1 FROM supplier_directory WHERE lower(trim(email))=? AND do_not_contact=1 LIMIT 1").bind(email,email).first();
+      return !!row;
+    }:async()=>false;
+    return partner(request,env.DB,path.slice(8),{getAdmin:()=>getSession(request,env),hashPassword,verifyPassword,isRestricted});
+  }
+
   // HEALTH CHECK
 
   if (path === "health" && method === "GET") {
@@ -463,14 +474,18 @@ export async function onRequest(context) {
     ).first();
 
     // First administrator bootstrap.
+    // Dedicated credentials only on this project's preview deployment hosts.
+    const previewHost = /^[a-z0-9-]+\.solvanta-logistics\.pages\.dev$/i.test(url.hostname);
+    const bootstrapEmail = previewHost ? env.PREVIEW_BOOTSTRAP_ADMIN_EMAIL : env.BOOTSTRAP_ADMIN_EMAIL;
+    const bootstrapPassword = previewHost ? env.PREVIEW_BOOTSTRAP_ADMIN_PASSWORD : env.BOOTSTRAP_ADMIN_PASSWORD;
 
     if (
       !user &&
       Number(count?.n || 0) === 0 &&
-      normalEmail(env.BOOTSTRAP_ADMIN_EMAIL) === email &&
-      env.BOOTSTRAP_ADMIN_PASSWORD &&
-      String(env.BOOTSTRAP_ADMIN_PASSWORD).length >= 14 &&
-      password === env.BOOTSTRAP_ADMIN_PASSWORD
+      normalEmail(bootstrapEmail) === email &&
+      bootstrapPassword &&
+      String(bootstrapPassword).length >= 14 &&
+      password === bootstrapPassword
     ) {
       const id = crypto.randomUUID();
       const pw = await hashPassword(password);
@@ -489,6 +504,8 @@ export async function onRequest(context) {
         id,
         email,
         role: "admin",
+        password_salt: pw.salt,
+        password_hash: pw.hash,
         active: 1
       };
     }
@@ -587,6 +604,122 @@ export async function onRequest(context) {
   if (auth.response) return auth.response;
 
   const user = auth.user;
+
+
+  if (path === "procurement") {
+    if (user.role !== "admin") return fail("Administrator access required.", 403);
+    if (url.origin !== "https://solvantalogistics.com" && !/^https:\/\/[a-z0-9-]+\.solvanta-logistics\.pages\.dev$/.test(url.origin)) return fail("Portal unavailable.", 403);
+    const { procurement } = await import("../lib/procurement.js");
+    if(url.origin==="https://solvantalogistics.com"){
+      if(!env.CONTACTS_DB)return fail("Contact database not configured.",503);
+      const {liveContactDb,refreshLiveContacts}=await import("../lib/live-contact-db.js");
+      try{
+        const view=url.searchParams.get("view")||"Dashboard";
+        if(method==="GET"&&!url.searchParams.get("format")&&["AllContacts","Dashboard","Reports","Verified","Unverified","Restricted"].includes(view))await refreshLiveContacts(env.DB,env.CONTACTS_DB);
+      }catch{return fail("Contact data reconciliation unavailable.",503);}
+      return procurement(request,env.DB,user,liveContactDb(env.CONTACTS_DB));
+    }
+    return procurement(request, env.DB, user);
+  }
+
+  // SUPPLIER MANAGEMENT (administrator only)
+  if (/^(suppliers|contacts|supplier-directory)(\/|$)/.test(path)) {
+    if (user.role !== "admin") return fail("Administrator access required.", 403);
+    const db = env.DB;
+    const reply = (data, status = 200) => json(data, status, {"Cache-Control":"no-store"});
+    const supplier = path.match(/^suppliers\/([0-9a-f-]+)$/i);
+    const contacts = path.match(/^suppliers\/([0-9a-f-]+)\/contacts$/i);
+    const contact = path.match(/^contacts\/([0-9a-f-]+)$/i);
+    const statuses = ["new","contacted","catalogue_received","quotation_requested","quotation_received","negotiating","approved","inactive"];
+    const list = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
+    try {
+      if (method === "GET") {
+        const page = Number(url.searchParams.get("page") || 1);
+        const limit = Number(url.searchParams.get("limit") || 50);
+        if (!Number.isSafeInteger(page) || page < 1 || page > 1000000 || !Number.isSafeInteger(limit) || limit < 1 || limit > 250) return fail("Invalid pagination.");
+        const q = (url.searchParams.get("q") || "").trim().slice(0,200);
+        const status = url.searchParams.get("status") || "";
+        if (status && !statuses.includes(status)) return fail("Invalid procurement status.");
+        const paginate = async (table, key, order, clauses, args) => {
+          const where = clauses.length ? " WHERE "+clauses.join(" AND ") : "";
+          const count = await db.prepare("SELECT COUNT(*) AS n FROM "+table+where).bind(...args).first();
+          const rows = await list("SELECT * FROM "+table+where+" ORDER BY "+order+" LIMIT ? OFFSET ?",...args,limit,(page-1)*limit);
+          return reply({[key]:rows,page,limit,total:Number(count.n)});
+        };
+        if (path === "suppliers" || path === "supplier-directory") {
+          const directory = path === "supplier-directory";
+          const clauses = [], args = [];
+          if (q) {
+            const columns = directory ? ["company_name","country","product_category","contact_name","phone_e164","email"] : ["company_name","country","product_category","general_email"];
+            clauses.push("("+columns.map(c=>"instr(lower(coalesce("+c+",'')),lower(?)) > 0").join(" OR ")+")");
+            args.push(...columns.map(()=>q));
+          }
+          if (status) {clauses.push("procurement_status = ?");args.push(status);}
+          return await paginate(directory?"supplier_directory":"suppliers",directory?"contacts":"suppliers",directory?"company_name, contact_name, contact_id":"company_name, id",clauses,args);
+        }
+        if (supplier) {
+          const row = await db.prepare("SELECT * FROM suppliers WHERE id = ?").bind(supplier[1]).first();
+          return row ? reply({supplier:row}) : fail("Supplier not found.",404);
+        }
+        if (contacts) return await paginate("supplier_contacts","contacts","contact_name, id",["supplier_id = ?"],[contacts[1]]);
+      }
+      if (method === "POST" || method === "PATCH") {
+        const body = await readBody(request);
+        if (!body || typeof body !== "object" || Array.isArray(body)) return fail("Invalid request body.");
+        const isSupplier = path === "suppliers" || !!supplier;
+        const isContact = !!contacts || !!contact;
+        if ((!isSupplier && !isContact) || (method === "POST" && (supplier || contact)) || (method === "PATCH" && (!supplier && !contact))) return fail("Endpoint not found.",404);
+        const fields = isSupplier ? {company_name:200,country:100,website:500,general_email:254,product_category:200,procurement_status:50,notes:4000} : {contact_name:200,job_title:200,email:254,phone_e164:16,extension:20,whatsapp:0,wechat:0,telegram:0,verification_status:50,source:500,do_not_contact:0,notes:4000};
+        const values = {};
+        for (const [key,max] of Object.entries(fields)) {
+          if (!Object.hasOwn(body,key)) continue;
+          const v = body[key];
+          if (max === 0) {
+            if (![true,false,0,1].includes(v)) return fail("Invalid flag: "+key);
+            values[key] = Number(v);
+          } else {
+            if (v !== null && (typeof v !== "string" || v.trim().length > max)) return fail("Invalid field: "+key);
+            values[key] = v === null ? null : v.trim() || null;
+          }
+        }
+        if (Object.hasOwn(values,"company_name") && !values.company_name || isSupplier && method === "POST" && !values.company_name) return fail("Company name is required.");
+        if (Object.hasOwn(values,"procurement_status") && !statuses.includes(values.procurement_status)) return fail("Invalid procurement status.");
+        if ((Object.hasOwn(values,"phone_e164") || isContact && method === "POST") && !/^\+[1-9][0-9]{1,14}$/.test(values.phone_e164 || "")) return fail("Use an E.164 phone number.");
+        if (Object.hasOwn(values,"verification_status") && !values.verification_status) return fail("Verification status is required.");
+        for (const key of ["email","general_email"]) if (values[key] && !validEmail(values[key])) return fail("Invalid email.");
+        if (values.website) {
+          try { if (!["http:","https:"].includes(new URL(values.website).protocol)) return fail("Invalid website."); } catch { return fail("Invalid website."); }
+        }
+        const table = isSupplier ? "suppliers" : "supplier_contacts";
+        if (method === "POST") {
+          const id = crypto.randomUUID();
+          values.id = id;
+          if (isSupplier) values.created_by = user.id;
+          else {
+            if (!await db.prepare("SELECT id FROM suppliers WHERE id = ?").bind(contacts[1]).first()) return fail("Supplier not found.",404);
+            values.supplier_id = contacts[1];
+          }
+          const keys = Object.keys(values);
+          await db.prepare("INSERT INTO "+table+" ("+keys.join(",")+") VALUES ("+keys.map(()=>"?").join(",")+")").bind(...Object.values(values)).run();
+          return reply({ok:true,id},201);
+        }
+        const keys = Object.keys(values);
+        if (!keys.length) return fail("No editable fields supplied.");
+        const id = (supplier || contact)[1];
+        const result = await db.prepare("UPDATE "+table+" SET "+keys.map(k=>k+" = ?").join(",")+" WHERE id = ?").bind(...Object.values(values),id).run();
+        return result.meta.changes ? reply({ok:true}) : fail("Record not found.",404);
+      }
+      if (method === "DELETE" && (supplier || contact)) {
+        const result = await db.prepare("DELETE FROM "+(supplier?"suppliers":"supplier_contacts")+" WHERE id = ?").bind((supplier||contact)[1]).run();
+        return result.meta.changes ? reply({ok:true}) : fail("Record not found.",404);
+      }
+      return fail("Endpoint not found.",404);
+    } catch (error) {
+      if (/UNIQUE constraint/i.test(String(error))) return fail("A contact with that phone number already exists.",409);
+      console.error("Supplier API database error",error);
+      return fail("Supplier operation failed.",500);
+    }
+  }
 
   // LIST SHIPMENTS
 
@@ -949,3 +1082,4 @@ export async function onRequest(context) {
 
   return fail("Endpoint not found.", 404);
 }
+
