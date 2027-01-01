@@ -47,15 +47,39 @@ function selectedEmailCount(keys){
  }
  return providerCatalogue.reduce((n,d)=>n+((included.has(d.domain)||(chosen.has('others')&&!known.has(d.domain))||terms.some(term=>d.domain.includes(term)))?d.contacts:0),0);
 }
+// Pages/browser caches can briefly serve the previous HTML with the newer script.
+ // Mount the added controls when needed so both versions remain usable.
+function ensureProviderCountMarkup(){
+ const targets=[['selectAllProviders','allProviderCount'],['selectAllKnownProviders','knownProviderCount'],['selectAllMatchingProviders','matchingProviderCount'],['selectOtherProviders','otherProviderCount']];
+ for(const [control,id] of targets){
+   const el=$(control),parent=control==='selectOtherProviders'?el?.parentElement:el;
+   if(!parent||$(id))continue;
+   const badge=document.createElement('span');badge.id=id;badge.className='provider-count';badge.textContent='—';
+   parent.append(' ',badge);
+ }
+ const selected=$('providerSelected');
+ if(selected&&!$('providerCountsStatus')){
+   const row=document.createElement('div'),status=document.createElement('span'),refresh=document.createElement('button');
+   row.className='provider-count-status';status.id='providerCountsStatus';status.setAttribute('role','status');status.textContent='Loading provider counts…';
+   refresh.id='refreshProviderCounts';refresh.type='button';refresh.textContent='Refresh counts';
+   row.append(status,refresh);selected.before(row);
+ }
+ for(const box of document.querySelectorAll('input[name=excludeProvider]')){
+   if(box.parentElement.querySelector('[data-exclude-count]'))continue;
+   const badge=document.createElement('span');badge.className='provider-count exclude-count';badge.dataset.excludeCount=box.value;badge.textContent='—';box.parentElement.append(' ',badge);
+ }
+}
+ensureProviderCountMarkup();
+function countText(id,value){const el=$(id);if(el)el.textContent=displayCount(value);}
 function updateProviderCountBadges(){
- $('allProviderCount').textContent=displayCount(catalogueStats?.total);
- $('knownProviderCount').textContent=displayCount(catalogueStats?.known);
- $('otherProviderCount').textContent=displayCount(catalogueStats?.others);
+ countText('allProviderCount',catalogueStats?.total);
+ countText('knownProviderCount',catalogueStats?.known);
+ countText('otherProviderCount',catalogueStats?.others);
  const term=providerSearchTerm();
- $('matchingProviderCount').textContent=displayCount(term?selectedEmailCount(['match:'+term]):null);
+ countText('matchingProviderCount',term?selectedEmailCount(['match:'+term]):null);
  for(const el of document.querySelectorAll('[data-exclude-count]'))el.textContent=displayCount(catalogueStats?brandCounts.get(el.dataset.excludeCount)??0:null);
- $('refreshProviderCounts').disabled=cataloguePending;
- $('providerCountsStatus').textContent=catalogueStats?'Counts reflect the applied filters.':catalogueFailed?'Counts unavailable. Use Refresh counts to retry.':'Loading provider counts…';
+ if($('refreshProviderCounts'))$('refreshProviderCounts').disabled=cataloguePending;
+ if($('providerCountsStatus'))$('providerCountsStatus').textContent=catalogueStats?'Counts reflect the applied filters.':catalogueFailed?'Counts unavailable. Use Refresh counts to retry.':'Loading provider counts…';
 }
 function installCatalogue(data){
  providerCatalogue=data.domains;catalogueStats=data.stats;
@@ -167,7 +191,7 @@ async function loadProviderCatalogue(force=false){
    if(request===catalogueRequest){cataloguePending=false;providerSuggestions();showProviderSelections();}
  }
 }
-$('refreshProviderCounts').onclick=()=>loadProviderCatalogue(true);
+if($('refreshProviderCounts'))$('refreshProviderCounts').onclick=()=>loadProviderCatalogue(true);
 function resetProviders(){
  selectedProviders.clear();$('providerSearch').value='';showProviderSelections();providerSuggestions();syncProviderPending();
 }
