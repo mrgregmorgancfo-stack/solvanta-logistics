@@ -1,0 +1,15 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const load=async path=>readFile(new URL('../functions/lib/'+path,import.meta.url),'utf8');
+const encode=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+const tools=encode(await load('supplier-mcp-tools.js'));
+const protocol=encode((await load('supplier-mcp-protocol.js')).replace('./supplier-mcp-tools.js',tools));
+const {supplierMcpHttp}=await import(encode((await load('supplier-mcp-http.js')).replace('./supplier-mcp-protocol.js',protocol)));
+const host='https://feature-supplier-management.solvanta-logistics.pages.dev';
+const admin={id:'fixture',role:'admin'};
+const env={SUPPLIER_MCP_ENABLED:'true'};
+const req=(opts={})=>new Request((opts.host||host)+'/mcp',{method:opts.method||'POST',headers:{'Content-Type':opts.type||'application/json',...(opts.origin?{Origin:opts.origin}:{})},...((opts.method||'POST')==='POST'?{body:opts.body||JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}:{})});
+test('transport fails closed without authenticated principal or enable flag',async()=>{assert.equal((await supplierMcpHttp(req(),env,null)).status,401);assert.equal((await supplierMcpHttp(req(),{},admin)).status,404);assert.equal((await supplierMcpHttp(req({host:'https://solvantalogistics.com'}),env,admin)).status,404);});
+test('transport rejects origin method content type and oversized body',async()=>{for(const [opts,status] of [[{origin:'https://evil.example'},403],[{method:'GET'},405],[{type:'text/plain'},415],[{body:'x'.repeat(16385)},413],[{body:'{bad'},400]])assert.equal((await supplierMcpHttp(req(opts),env,admin)).status,status);});
+test('authorized discovery returns noncacheable result',async()=>{const r=await supplierMcpHttp(req(),env,admin);assert.equal(r.status,200);assert.equal(r.headers.get('Cache-Control'),'no-store');assert.equal((await r.json()).result.tools.length,5);});

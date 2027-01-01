@@ -1,0 +1,37 @@
+name: WhatsApp regression
+on:
+  push:
+    branches: [feature/supplier-management]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/whatsapp-webhook.test.mjs tests/whatsapp-outbound.test.mjs tests/supplier-mcp.test.mjs tests/supplier-mcp-protocol.test.mjs tests/supplier-mcp-http.test.mjs tests/supplier-access-auth.test.mjs
+      - run: python -m unittest discover -s tests -p 'test_whatsapp*.py'
+      - run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          db=sqlite3.connect(':memory:')
+          db.execute('PRAGMA foreign_keys=ON')
+          db.executescript(Path('schema.sql').read_text())
+          migration=Path('migrations/001_whatsapp.sql').read_text()
+          db.executescript(migration)
+          db.executescript(migration)
+          outbound=Path('migrations/002_whatsapp_outbound.sql').read_text()
+          db.executescript(outbound)
+          db.executescript(outbound)
+          safety=Path('migrations/003_whatsapp_safety.sql').read_text()
+          db.executescript(safety)
+          db.executescript(safety)
+          assert not db.execute('PRAGMA foreign_key_check').fetchall()
+          assert len(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('supplier_conversations','supplier_messages','message_status_events','webhook_events','contact_consents')").fetchall())==5
+          PY
