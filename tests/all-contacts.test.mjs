@@ -10,6 +10,7 @@ function fixture(){
     CREATE TABLE suppliers(id TEXT PRIMARY KEY, company_name TEXT, country TEXT, product_category TEXT, general_email TEXT);
     CREATE TABLE supplier_directory(contact_id TEXT PRIMARY KEY, email TEXT, company_name TEXT, contact_name TEXT, job_title TEXT,
       country TEXT, product_category TEXT, phone_e164 TEXT, verification_status TEXT, do_not_contact INTEGER);
+    CREATE TABLE preview_email_domain_checks(domain TEXT PRIMARY KEY,status TEXT,checked_at TEXT);
     CREATE TABLE preview_intake(email TEXT PRIMARY KEY COLLATE NOCASE, company TEXT,country TEXT,contact_name TEXT,job_title TEXT,phone TEXT,evidence TEXT,restricted INTEGER,source TEXT);
     INSERT INTO suppliers VALUES ('s1','One','Japan','Motors','sales@example.test'),('s2','General only','China','Parts','general@example.test');
     INSERT INTO supplier_directory VALUES
@@ -295,4 +296,32 @@ test('dashboard email summary matches exact deduplicated directory status totals
     const list=await (await allContacts(req('status='+status),db,admin)).json();
     assert.equal(list.total,expected[status]);
   }
+});
+
+
+
+test('Apify provenance combines with status, exports and provider counts',async()=>{
+ const {sql,db}=fixture();
+ sql.exec(`UPDATE preview_intake SET source='Apify approved source' WHERE email='sales@example.test';
+ UPDATE preview_intake SET source='APIFY supplemental' WHERE email='restricted@example.test';`);
+ const filtered=await (await allContacts(req('source=apify'),db,admin)).json();
+ assert.equal(filtered.total,2);
+ assert.equal(filtered.rows.find(r=>r.email==='restricted@example.test').status,'Restricted');
+ assert.equal((await (await allContacts(req('source=apify&status=Verified'),db,admin)).json()).total,1);
+ assert.equal((await (await allContacts(req('source=apify&format=providers'),db,admin)).json()).stats.total,2);
+ assert.equal((await (await allContacts(req('source=apify&format=txt'),db,admin)).text()).trim().split('\n').length,2);
+ assert.equal((await allContacts(req('source=other'),db,admin)).status,400);
+});
+test('DNS and format review flags are independent from directory status',async()=>{
+ const {sql,db}=fixture();
+ sql.exec(`INSERT INTO preview_email_domain_checks VALUES ('example.test','mx_present','2027-01-01'),('dead.test','nxdomain','2027-01-01');
+ INSERT INTO preview_intake VALUES ('bad..name@example.test',NULL,NULL,NULL,NULL,NULL,'review_hold',1,'test'),('sales@dead.test',NULL,NULL,NULL,NULL,NULL,'unverified_not_checked',0,'test');`);
+ const risk=await (await allContacts(req('verificationCheck=risk'),db,admin)).json();
+ assert.equal(risk.total,2);
+ assert.equal(risk.rows.find(x=>x.email==='sales@dead.test').dns_status,'Domain does not exist');
+ assert.equal(risk.rows.find(x=>x.email==='bad..name@example.test').format_review,'Review required');
+ assert.equal(risk.rows.find(x=>x.email==='sales@dead.test').status,'Unverified');
+ assert.equal((await (await allContacts(req('verificationCheck=format_review'),db,admin)).json()).total,1);
+ assert.equal((await (await allContacts(req('verificationCheck=route'),db,admin)).json()).total,36);
+ assert.equal((await allContacts(req('verificationCheck=invalid'),db,admin)).status,400);
 });

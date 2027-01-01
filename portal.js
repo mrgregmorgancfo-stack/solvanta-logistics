@@ -25,7 +25,7 @@ let view,page,rows,stages,serial=0;
 let contactFilters={},knownProviders=[],providerCatalogue=null,cataloguePending=false,catalogueStats=null,catalogueKey='',catalogueRequest=0,catalogueFailed=false;
 let domainCounts=new Map(),brandCounts=new Map();
 const catalogueCache=new Map();
-const facetKeys=['q','status','country','category','company','title','excludeProviders','excludeDomains'];
+const facetKeys=['q','status','source','verificationCheck','country','category','company','title','excludeProviders','excludeDomains'];
 const catalogueParams=()=>Object.fromEntries([['view','AllContacts'],['format','providers'],...facetKeys.filter(k=>contactFilters[k]).map(k=>[k,contactFilters[k]])]);
 const catalogueScope=()=>new URLSearchParams(catalogueParams()).toString();
 const displayCount=n=>n==null?'—':n.toLocaleString();
@@ -70,9 +70,24 @@ function ensureProviderCountMarkup(){
  }
 }
 ensureProviderCountMarkup();
+function ensureVerificationFilters(){
+ const grid=document.querySelector('.contact-filter-grid');
+ if(!grid)return;
+ for(const [name,label,options] of [
+   ['source','Source',[['','All sources'],['apify','Apify']]],
+   ['verificationCheck','Verification check',[['','All results'],['risk','Potentially invalid'],['format_review','Format needs review'],['route','Mail route found'],['pending','DNS check pending'],['unknown','DNS inconclusive']]]
+ ]){
+   if(grid.querySelector('select[name="'+name+'"]'))continue;
+   const el=document.createElement('label'),select=document.createElement('select');el.textContent=label;select.name=name;
+   for(const [value,text] of options){const option=document.createElement('option');option.value=value;option.textContent=text;select.append(option);}
+   el.append(select);grid.append(el);
+ }
+}
+ensureVerificationFilters();
 const statsNote=$('statsNote')||document.createElement('p');
 if(!statsNote.isConnected){statsNote.id='statsNote';$('stats').after(statsNote);}
-statsNote.hidden=true;statsNote.textContent='Email totals are unique across all contact sources. Verified refers to existing business-contact evidence, not mailbox deliverability. Restricted emails are counted separately.';
+const baseStatsNote='Email totals are unique across all contact sources. Verified refers to existing business-contact evidence, not mailbox deliverability. Restricted emails are counted separately.';
+statsNote.hidden=true;statsNote.textContent=baseStatsNote;
 function countText(id,value){const el=$(id);if(el)el.textContent=displayCount(value);}
 function updateProviderCountBadges(){
  countText('allProviderCount',catalogueStats?.total);
@@ -231,9 +246,9 @@ async function api(params,body){
  if(!r.ok)throw Error(data.error||'Request failed');
  return data;
 }
-const headings={provider:'Email provider / domain',company_name:'Supplier',contact_name:'Name',phone_e164:'Phone',product_category:'Category',procurement_status:'Status',general_email:'Company email',recorded:'Updated (UTC)',kind:'Type',state:'Status',title:'Subject',revision:'Version',created_at:'Time (UTC)',date:'Due / valid until'};
+const headings={format_review:'Email format',dns_status:'DNS / MX result',provider:'Email provider / domain',company_name:'Supplier',contact_name:'Name',phone_e164:'Phone',product_category:'Category',procurement_status:'Status',general_email:'Company email',recorded:'Updated (UTC)',kind:'Type',state:'Status',title:'Subject',revision:'Version',created_at:'Time (UTC)',date:'Due / valid until'};
 const columns={
- AllContacts:['email','provider','company_name','contact_name','job_title','country','product_category','phone_e164','status','evidence'],
+ AllContacts:['email','provider','company_name','contact_name','job_title','country','product_category','phone_e164','status','evidence','format_review','dns_status'],
  Suppliers:['company_name','id','country','product_category','procurement_status','general_email'],
  Staff:['email','role','active'],Reports:['kind','state','records','suppliers'],
  Verified:['contact_name','company_name','job_title','email','phone_e164','evidence'],Restricted:['company_name','contact_name','job_title','email','phone_e164','evidence'],
@@ -257,7 +272,7 @@ async function load(){
  const ticket=++serial;
  if(view==='AllContacts')prepareProviderCatalogue();
  for(const id of ['stats','shortcuts','actions','pager','content'])$(id).replaceChildren();
- statsNote.hidden=true;
+ statsNote.hidden=true;statsNote.textContent=baseStatsNote;
  $('title').textContent=names[view];
  $('heading').textContent=({Dashboard:'Recent procurement activity',Reports:'Pipeline by status',Audit:'Record revisions',Communication:'Drafts and internal notes',History:'Verified contacts · message metadata'})[view]||names[view];
  $('content').textContent='Loading…';
@@ -276,6 +291,7 @@ async function load(){
      return `<a href="${href}" class="stat-${k}">${icon(k)}${statNames[k]}<b>${Number.isFinite(n)?n.toLocaleString():'—'}</b></a>`;
    }).join('');
    statsNote.hidden=!Object.hasOwn(data.stats,'AllContacts');
+   if(data.dnsVerification){const d=data.dnsVerification;statsNote.textContent=baseStatsNote+' DNS domain checks: '+displayCount(d.completed)+' of '+displayCount(d.domains)+' complete; '+displayCount(d.flagged)+' flagged for review.';}
  }
  if(view==='Dashboard')$('shortcuts').innerHTML=['Quotation','Catalogue','Order','Communication'].map(k=>`<button data-new="${k}">${icon(k)}${({Quotation:'Log quotation',Catalogue:'Add catalogue',Order:'Draft order',Communication:'Write draft'})[k]}</button>`).join('');
  if(stages[view]||view==='Dashboard')$('actions').innerHTML=`<button class="primary" data-new="${view==='Dashboard'?'RFQ':view}">＋ New ${view==='Dashboard'?'RFQ':view}</button>`;
@@ -402,3 +418,4 @@ document.addEventListener('click',async e=>{
    `<a href="/api/partner/admin-file?id=${encodeURIComponent(x.id)}">Download supplier PDF</a>`}`).join('')||'No submissions yet.';
  }catch{incoming.textContent='Cannot load submissions. Check your administrator session.';}
 });
+

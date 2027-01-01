@@ -79,7 +79,16 @@ export async function procurement(request,db,user){
         count(CASE WHEN kind='RFQ' AND state!='Closed' THEN 1 END) AS RFQ,
         count(CASE WHEN kind='Quotation' AND state!='Archived' THEN 1 END) AS Quotation FROM preview_current`).bind().first();
       result.stats={...contacts,...activityStats};
+      try {
+        result.dnsVerification=await db.prepare(`SELECT COUNT(*) AS domains,
+          coalesce(sum(status NOT IN ('pending','retry')),0) AS completed,
+          coalesce(sum(status IN ('mx_present','implicit_mx')),0) AS routable,
+          coalesce(sum(status IN ('null_mx','nxdomain','no_mail_route','invalid_domain')),0) AS flagged,
+          coalesce(sum(status='unknown'),0) AS inconclusive
+          FROM preview_email_domain_checks`).bind().first();
+      } catch {/* Optional evidence table may not be available on older preview databases. */}
     }
     return reply(result);
   } catch {return fail('Preview data unavailable. Check the preview schema and binding.',503);}
 }
+

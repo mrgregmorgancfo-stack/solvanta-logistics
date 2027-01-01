@@ -133,6 +133,37 @@ const orderBy=Object.freeze({
   'provider-desc':'provider COLLATE NOCASE DESC, domain COLLATE NOCASE DESC, email ASC'
 });
 const isDomain=domain=>domain.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain);
+// DNS evidence is independent of contact verification or consent.
+const localSql="substr(email,1,instr(email,'@')-1)";
+const syntaxOkSql=`length(email) BETWEEN 5 AND 254 AND length(${localSql}) BETWEEN 1 AND 64 AND length(domain) BETWEEN 3 AND 253
+  AND email NOT LIKE '%@%@%' AND ${localSql} NOT LIKE '.%' AND ${localSql} NOT LIKE '%.' AND ${localSql} NOT LIKE '%..%'
+  AND ${localSql} NOT GLOB '*[^A-Za-z0-9.!#$%&''*+/=?^_\`{|}~-]*'
+  AND domain LIKE '%.%' AND domain NOT GLOB '*[^A-Za-z0-9.-]*' AND domain NOT LIKE '.%'
+  AND domain NOT LIKE '%.' AND domain NOT LIKE '%..%' AND domain NOT LIKE '-%' AND domain NOT LIKE '%-'
+  AND domain NOT LIKE '%.-%' AND domain NOT LIKE '%-.%'`;
+const riskStates="('null_mx','nxdomain','no_mail_route','invalid_domain')";
+const dnsLabels={pending:'Pending DNS check',retry:'Temporary DNS issue — retry pending',mx_present:'MX record present',implicit_mx:'Address fallback only',null_mx:'No mail accepted (null MX)',nxdomain:'Domain does not exist',no_mail_route:'No mail-routing record',invalid_domain:'Invalid domain format',unknown:'DNS inconclusive'};
+export const formatNeedsReview=email=>{
+  const parts=email.split('@');if(parts.length!==2||email.length<5||email.length>254)return true;
+  const [local,domain]=parts;
+  return !local||local.length>64||!domain||domain.length<3||domain.length>253||local.startsWith('.')||local.endsWith('.')||local.includes('..')||
+    !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(local)||!domain.includes('.')||!/^[a-z0-9.-]+$/i.test(domain)||
+    domain.startsWith('.')||domain.endsWith('.')||domain.includes('..')||domain.startsWith('-')||domain.endsWith('-')||domain.includes('.-')||domain.includes('-.');
+};
+async function annotateDns(db,rows){
+  const domains=[...new Set(rows.map(row=>row.email.split('@').slice(1).join('@')).filter(Boolean))];
+  let byDomain=new Map();
+  if(domains.length){
+    try{
+      const {results}=await db.prepare("SELECT domain,status,checked_at FROM preview_email_domain_checks WHERE domain IN (SELECT value FROM json_each(?))").bind(JSON.stringify(domains)).all();
+      byDomain=new Map(results.map(x=>[x.domain,x]));
+    }catch{/* Missing optional evidence is not a positive verification. */}
+  }
+  return rows.map(({total,...row})=>{
+    const check=byDomain.get(row.email.split('@').slice(1).join('@'));
+    return {...row,format_review:formatNeedsReview(row.email)?'Review required':'Syntax passed',dns_status:dnsLabels[check?.status]||'Not checked'};
+  });
+}
 function providerFilter(value,predicates,args) {
   const term=value.trim().toLowerCase().replace(/^@/,'');
   if(!term)return;
@@ -215,6 +246,24 @@ function includeProviderSelection(params,predicates,args) {
 
 export function filters(params) {
   const predicates=[], args=[];
+  const source=params.get('source')||'';
+  if(source){
+    if(source!=='apify')throw new Error('Invalid contact source');
+    // Match recorded Apify provenance even when a higher-priority directory row wins deduplication.
+    predicates.push("email IN (SELECT lower(trim(email)) FROM preview_intake WHERE lower(source) LIKE '%apify%')");
+  }
+  const verificationCheck=params.get('verificationCheck')||'';
+  if(verificationCheck){
+    const checks={
+      risk:`(NOT (${syntaxOkSql}) OR domain IN (SELECT domain FROM preview_email_domain_checks WHERE status IN ${riskStates}))`,
+      format_review:`NOT (${syntaxOkSql})`,
+      route:"domain IN (SELECT domain FROM preview_email_domain_checks WHERE status IN ('mx_present','implicit_mx'))",
+      pending:"domain NOT IN (SELECT domain FROM preview_email_domain_checks WHERE status NOT IN ('pending','retry'))",
+      unknown:"domain IN (SELECT domain FROM preview_email_domain_checks WHERE status='unknown')"
+    };
+    if(!Object.hasOwn(checks,verificationCheck))throw new Error('Invalid verification check');
+    predicates.push(checks[verificationCheck]);
+  }
   const status=params.get('status')||'';
   if(status) {
     if(!['Verified','Unverified','Restricted'].includes(status)) throw new Error('Invalid contact status');
@@ -311,5 +360,6 @@ export async function allContacts(request,db,user,stages={}) {
   const query=classifiedSql+' SELECT '+fields.join(',')+', count(*) OVER() AS total FROM classified'+where+order+' LIMIT ? OFFSET ?';
   const {results}=await db.prepare(query).bind(...args,size,(page-1)*size).all();
   const total=results[0]?.total??(page===1?0:(await db.prepare(classifiedSql+' SELECT count(*) AS total FROM classified'+where).bind(...args).first()).total);
-  return reply({rows:results.map(({total,...row})=>row),total,stages,user:user.email,providers:providerChoices});
+  return reply({rows:await annotateDns(db,results),total,stages,user:user.email,providers:providerChoices});
 }
+
