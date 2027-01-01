@@ -244,6 +244,26 @@ function includeProviderSelection(params,predicates,args) {
   if(clauses.length)predicates.push('('+clauses.join(' OR ')+')');
 }
 
+// Narrow selective filters before grouping full contact metadata. All sources still
+// participate for each selected address, so restriction precedence is unchanged.
+export function scopedClassifiedSql(params){
+  const isApify=params.get('source')==='apify', verification=params.get('verificationCheck')||'';
+  const selective=['risk','format_review','route','unknown'].includes(verification);
+  if(!isApify&&!selective)return classifiedSql;
+  const intake="SELECT lower(trim(email)) AS email FROM preview_intake WHERE trim(email)<>''"+(isApify?" AND lower(source) LIKE '%apify%'":"");
+  const candidates=isApify?intake:intake+" UNION ALL SELECT lower(trim(email)) FROM supplier_directory WHERE email IS NOT NULL AND trim(email)<>'' UNION ALL SELECT lower(trim(general_email)) FROM suppliers WHERE general_email IS NOT NULL AND trim(general_email)<>''";
+  const condition={
+    risk:`(NOT (${syntaxOkSql}) OR domain IN (SELECT domain FROM preview_email_domain_checks WHERE status IN ${riskStates}))`,
+    format_review:`NOT (${syntaxOkSql})`,
+    route:"domain IN (SELECT domain FROM preview_email_domain_checks WHERE status IN ('mx_present','implicit_mx'))",
+    unknown:"domain IN (SELECT domain FROM preview_email_domain_checks WHERE status='unknown')"
+  }[verification];
+  return classifiedSql.replace('WITH raw AS (',`WITH candidate_addresses AS (${candidates}), candidate_domains AS (SELECT email,${domainSql} AS domain FROM candidate_addresses), target_emails AS (SELECT DISTINCT email FROM candidate_domains${condition?' WHERE '+condition:''}), raw AS (`)
+    .replace('FROM supplier_directory\n  UNION ALL','FROM supplier_directory WHERE lower(trim(email)) IN (SELECT email FROM target_emails)\n  UNION ALL')
+    .replace('FROM preview_intake\n  UNION ALL','FROM preview_intake WHERE lower(trim(email)) IN (SELECT email FROM target_emails)\n  UNION ALL')
+    .replace('FROM suppliers\n), normalized','FROM suppliers WHERE lower(trim(general_email)) IN (SELECT email FROM target_emails)\n), normalized');
+}
+
 export function filters(params) {
   const predicates=[], args=[];
   const source=params.get('source')||'';
@@ -333,7 +353,7 @@ export async function allContacts(request,db,user,stages={}) {
     facetParams.delete('includeProviders');facetParams.delete('provider');
     let facet;
     try{facet=filters(facetParams);}catch(e){return reply({error:e.message},400);}
-    const {results}=await db.prepare(classifiedSql+' SELECT domain,count(*) AS contacts FROM classified'+facet.where+' GROUP BY domain ORDER BY contacts DESC, domain').bind(...facet.args).all();
+    const {results}=await db.prepare(scopedClassifiedSql(facetParams)+' SELECT domain,count(*) AS contacts FROM classified'+facet.where+' GROUP BY domain ORDER BY contacts DESC, domain').bind(...facet.args).all();
     const domains=results.map(r=>({domain:r.domain,contacts:r.contacts,selectable:isDomain(r.domain)}));
     const counts=new Map(domains.map(d=>[d.domain,d.contacts]));
     const known=knownMailboxDomains.reduce((n,d)=>n+(counts.get(d)||0),0);
@@ -346,20 +366,21 @@ export async function allContacts(request,db,user,stages={}) {
   let filter;
   try { filter=filters(p); } catch(e) { return reply({error:e.message},400); }
   const {where,args}=filter;
+  const scopedSql=scopedClassifiedSql(p);
   if(format&&!['csv','txt'].includes(format)) return reply({error:'Invalid export format'},400);
   const page=Number(p.get('page')||1);
   if(!Number.isSafeInteger(page)||page<1||page>1000000) return reply({error:'Invalid page'},400);
   const sort=p.get('sort')||'email-asc';
   if(!Object.hasOwn(orderBy,sort))return reply({error:'Invalid sort order'},400);
   const order=' ORDER BY '+orderBy[sort];
-  const selected=classifiedSql+' SELECT '+fields.join(',')+' FROM classified'+where+order;
+  const selected=scopedSql+' SELECT '+fields.join(',')+' FROM classified'+where+order;
   if(format) {
     const {results}=await db.prepare(selected).bind(...args).all();
     return exportResponse(results,format);
   }
-  const query=classifiedSql+' SELECT '+fields.join(',')+', count(*) OVER() AS total FROM classified'+where+order+' LIMIT ? OFFSET ?';
+  const query=scopedSql+' SELECT '+fields.join(',')+', count(*) OVER() AS total FROM classified'+where+order+' LIMIT ? OFFSET ?';
   const {results}=await db.prepare(query).bind(...args,size,(page-1)*size).all();
-  const total=results[0]?.total??(page===1?0:(await db.prepare(classifiedSql+' SELECT count(*) AS total FROM classified'+where).bind(...args).first()).total);
+  const total=results[0]?.total??(page===1?0:(await db.prepare(scopedSql+' SELECT count(*) AS total FROM classified'+where).bind(...args).first()).total);
   return reply({rows:await annotateDns(db,results),total,stages,user:user.email,providers:providerChoices});
 }
 
