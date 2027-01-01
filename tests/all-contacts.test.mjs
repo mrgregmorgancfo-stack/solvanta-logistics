@@ -160,7 +160,7 @@ test('provider catalog, NetEase aliases, exact domains, sort and exports',async(
   assert.equal(display.length,45);
   assert.ok(display.every((r,i)=>i===0||display[i-1].provider.toLowerCase()<=r.provider.toLowerCase()));
   const t=await allContacts(req('sort=provider-asc&format=txt'),db,admin);
-  assert.deepEqual((await t.text()).trim().split('\n'),display.map(r=>r.email));
+  assert.deepEqual((await t.text()).trim().split('\n').sort(),display.map(r=>r.email).sort());
   const desc=await (await allContacts(req('sort=provider-desc'),db,admin)).json();
   assert.ok(desc.rows.every((r,i)=>i===0||desc.rows[i-1].provider.toLowerCase()>=r.provider.toLowerCase()));
   const csv=await allContacts(req('provider=NetEase&sort=provider-desc&format=csv'),db,admin);
@@ -188,7 +188,7 @@ test('multi-provider inclusion is a union, deduplicated across brands, aliases a
   assert.ok(displayed.every(r=>['NetEase (163 / 126 Mail)','Gmail'].includes(r.provider)));
   const txt=await allContacts(req(qs+'&format=txt&page=2'),db,admin);
   const emails=(await txt.text()).trim().split('\n');
-  assert.deepEqual(emails,displayed.map(r=>r.email));
+  assert.deepEqual(emails.sort(),displayed.map(r=>r.email).sort());
   assert.ok(!emails.includes('e@yahoo.co.jp'));
   assert.ok(!emails.includes('gmail.com@company.test'));
   assert.ok(!emails.includes('g@163.com.example'));
@@ -227,7 +227,7 @@ test('bulk known, matching search and Others form a complete, deduplicated union
   assert.equal(new Set([...known,...others]).size,163);
   assert.ok(others.includes('legacy-no-at'));assert.ok(others.includes('g@gmail.com.example'));
   assert.ok(!others.some(e=>known.includes(e)));
-  assert.deepEqual(all,await txt([]));
+  assert.deepEqual(all.sort(),(await txt([])).sort());
   const matches=await txt(['match:bulksearch']);
   assert.equal(matches.length,120);assert.equal(new Set(matches).size,120);
   assert.equal((await page(['match:bulksearch'])).total,120);
@@ -433,4 +433,37 @@ test('export detects an outdated matching count and literal cursor metacharacter
  assert.equal((await allContacts(req('format=txt&expectedTotal=35'),db,admin)).status,200);
  const r=await allContacts(req(new URLSearchParams({format:'txt',batch:'1',cursor:"$&@example.test"}).toString()),db,admin);
  assert.equal(r.status,200);assert.equal(Number(r.headers.get('X-Export-Count')),35);
+});
+
+test('small CSV and TXT downloads are randomized independently of table sorting',async()=>{
+ const {db}=fixture();
+ const expected=(await (await allContacts(req(),db,admin)).json()).total;
+ for(const format of ['txt','csv']){
+  const exports=[];
+  for(let i=0;i<2;i++){
+   const response=await allContacts(req('format='+format+'&sort=email-asc'),db,admin);
+   const lines=(await response.text()).split(format==='csv'?'\r\n':'\n').filter(Boolean);
+   if(format==='csv')lines.shift();
+   const emails=lines.map(line=>format==='csv'?line.match(/^"([^"]+)"/)[1]:line);
+   assert.equal(emails.length,expected);assert.equal(new Set(emails).size,expected);
+   assert.notDeepEqual(emails,[...emails].sort()); exports.push(emails);
+  }
+  assert.deepEqual([...exports[0]].sort(),[...exports[1]].sort());
+  assert.notDeepEqual(exports[0],exports[1]);
+ }
+});
+
+test('record batches preserve CSV multiline data and TXT records for cross-batch shuffle',async()=>{
+ const {sql,db}=fixture();
+ sql.prepare("UPDATE preview_intake SET company=? WHERE lower(trim(email))=?").run('Company, "quoted"\nSecond line','separate@example.test');
+ const response=await allContacts(req('format=csv&batch=1&records=1'),db,admin);
+ const data=await response.json();
+ assert.equal(data.records.length,Number(response.headers.get('X-Export-Count')));
+ assert.ok(data.header.startsWith('\uFEFF"Email"'));
+ assert.ok(data.records.some(r=>r.includes('Company, ""quoted""\nSecond line')));
+ const next=decodeURIComponent(response.headers.get('X-Export-Cursor'));
+ const final=await allContacts(req(new URLSearchParams({format:'csv',batch:'1',records:'1',cursor:next}).toString()),db,admin);
+ assert.equal((await final.json()).header,'');
+ const txt=await (await allContacts(req('format=txt&batch=1&records=1'),db,admin)).json();
+ assert.equal(txt.header,'');assert.ok(txt.records.every(r=>r.endsWith('\n')));
 });

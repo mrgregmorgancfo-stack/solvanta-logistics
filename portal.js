@@ -410,36 +410,42 @@ document.addEventListener('click',async e=>{
  if(expected<=10000)return;
  e.preventDefault();
  if(exportRunning)return;
- if(!window.showSaveFilePicker){alert('Large exports require a Chromium browser that supports saving files directly. Open this portal in Chrome or Edge.');return;}
+ if(!window.showSaveFilePicker||!navigator.storage?.getDirectory){alert('Large randomized exports require Chrome or Edge with local file storage available.');return;}
  const url=new URL(link.href),format=url.searchParams.get('format');
  exportRunning=true;
- let writer;
+ let writer,root,tempName;
  const progress=document.createElement('p');progress.className='contact-match-total';progress.setAttribute('role','status');
  $('actions').after(progress);progress.textContent='Preparing '+format.toUpperCase()+' export…';
  try{
    const handle=await window.showSaveFilePicker({suggestedName:'solvanta-all-contacts.'+format,types:[{description:format.toUpperCase()+' file',accept:{[format==='csv'?'text/csv':'text/plain']:['.'+format]}}]});
    writer=await handle.createWritable();
-   url.searchParams.set('batch','1');url.searchParams.set('sort','email-asc');
-   let total=0,cursor='',complete=false;
-   do{
-     url.searchParams.set('cursor',cursor);
-     const response=await fetch(url,{cache:'no-store'});
-     if(!response.ok)throw new Error('Export batch failed (HTTP '+response.status+').');
-     const count=Number(response.headers.get('X-Export-Count')),next=response.headers.get('X-Export-Cursor');
-     complete=response.headers.get('X-Export-Complete')==='1';
-     if(!response.headers.has('X-Export-Count')||!Number.isSafeInteger(count)||count<0||(!complete&&(!next||decodeURIComponent(next)===cursor)))throw Error('Invalid export batch.');
-     if(total+count>expected)throw Error('Directory count changed during export. Apply filters and retry.');
-     await writer.write(await response.arrayBuffer());total+=count;
-     if(!complete)cursor=decodeURIComponent(next);
-     progress.textContent='Exporting '+format.toUpperCase()+': '+total.toLocaleString()+' / '+expected.toLocaleString()+' emails (A–Z).';
-   }while(!complete);
-   if(total!==expected)throw Error('The exported total changed. Apply filters and retry.');
+   const {writeRandomizedExport}=await import('/randomized-export.js?v=1');
+   root=await navigator.storage.getDirectory();
+   tempName='solvanta-export-'+crypto.randomUUID();
+   const directory=await root.getDirectoryHandle(tempName,{create:true});
+   url.searchParams.set('batch','1');url.searchParams.set('records','1');url.searchParams.set('sort','email-asc');
+   const total=await writeRandomizedExport({directory,writer,expected,
+     fetchBatch:async cursor=>{
+       url.searchParams.set('cursor',cursor);
+       const response=await fetch(url,{cache:'no-store'});
+       if(!response.ok)throw Error('Export batch failed (HTTP '+response.status+').');
+       if(!response.headers.has('X-Export-Count'))throw Error('Invalid export batch.');
+       const data=await response.json();
+       return {...data,count:Number(response.headers.get('X-Export-Count')),complete:response.headers.get('X-Export-Complete')==='1',next:decodeURIComponent(response.headers.get('X-Export-Cursor')||'')};
+     },
+     onProgress:(phase,count,expected)=>{
+       progress.textContent=(phase==='collect'?'Collecting and mixing ':'Saving randomized ')+format.toUpperCase()+': '+count.toLocaleString()+' / '+expected.toLocaleString()+' emails.';
+     }
+   });
    await writer.close();writer=null;
    progress.textContent='Export complete: '+total.toLocaleString()+' unique emails ('+format.toUpperCase()+').';
  }catch(error){
    if(writer)try{await writer.abort();}catch{}
    progress.textContent=error.name==='AbortError'?'Export cancelled.':'Export not saved: '+error.message;
- }finally{exportRunning=false;}
+ }finally{
+   if(root&&tempName)try{await root.removeEntry(tempName,{recursive:true});}catch{console.warn('Temporary export cleanup was not completed.');}
+   exportRunning=false;
+ }
 });
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;

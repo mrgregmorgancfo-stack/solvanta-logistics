@@ -1,3 +1,4 @@
+import {shuffleInPlace} from '../../randomized-export.js';
 // Preview administrator-only directory. No writes or changes to contact restrictions.
 // SQLite returns the bare columns from the row with the single minimum selection key.
 // The key prioritizes restriction, then verification, then source and unique row ID.
@@ -377,22 +378,25 @@ export function csvCell(value) {
   if(/^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/u.test(s)) s="'"+s;
   return '"'+s.replaceAll('"','""')+'"';
 }
-function exportResponse(rows,format,{includeHeader=true,extraHeaders={}}={}) {
+const exportHeader=format=>format==='csv'?'\uFEFF'+labels.map(csvCell).join(',')+'\r\n':'';
+const exportRecord=(row,format)=>format==='csv'?fields.map(f=>csvCell(row[f])).join(',')+'\r\n':row.email+'\n';
+function exportResponse(rows,format,{includeHeader=true,extraHeaders={},recordBatch=false}={}) {
   // Do not silently alter malformed legacy email values in a line-based export.
   if(format==='txt' && rows.some(row=>/[\r\n]/.test(row.email))) {
     return reply({error:'A legacy address contains a line break. Correct that record before exporting TXT.'},422);
   }
-  const csv=format==='csv', sep=csv?'\r\n':'\n';
+  if(recordBatch)return Response.json({header:includeHeader?exportHeader(format):'',records:rows.map(row=>exportRecord(row,format))},{headers:{...headers,...extraHeaders}});
+  const csv=format==='csv';
   const encoder=new TextEncoder();
   let index=0, first=true;
   const body=new ReadableStream({
     pull(controller) {
       let chunk='';
-      if(first) { first=false; if(csv&&includeHeader) chunk='\uFEFF'+labels.map(csvCell).join(',')+sep; }
+      if(first) { first=false; if(includeHeader) chunk=exportHeader(format); }
       const end=Math.min(index+256,rows.length);
       while(index<end) {
         const row=rows[index++];
-        chunk+=(csv?fields.map(f=>csvCell(row[f])).join(','):row.email)+sep;
+        chunk+=exportRecord(row,format);
       }
       if(chunk) controller.enqueue(encoder.encode(chunk));
       if(index===rows.length) controller.close();
@@ -414,13 +418,13 @@ export function exportRangeSql(cursor,upper){
     .replace('FROM preview_intake\n  UNION ALL',()=> 'FROM preview_intake WHERE '+range('email')+'\n  UNION ALL')
     .replace('FROM suppliers\n), normalized',()=> 'FROM suppliers WHERE '+range('general_email')+'\n), normalized');
 }
-export async function exportBatch(db,filter,format,cursor){
+export async function exportBatch(db,filter,format,cursor,recordBatch=false){
   // The preview expression index makes this a bounded seek rather than a full scan.
   const bound=await db.prepare("SELECT max(email) AS upper FROM (SELECT lower(trim(email)) AS email FROM preview_intake WHERE lower(trim(email))>? ORDER BY lower(trim(email)) LIMIT ?)").bind(cursor,exportBatchSize).first();
   const upper=bound.upper??null;
   if(upper!==null&&upper===cursor)throw new Error('Export cursor did not advance');
   const {results}=await db.prepare(exportRangeSql(cursor,upper)+' SELECT '+fields.join(',')+' FROM classified'+filter.where+' ORDER BY email ASC').bind(...filter.args).all();
-  return exportResponse(results,format,{includeHeader:cursor==='',extraHeaders:{
+  return exportResponse(results,format,{recordBatch,includeHeader:cursor==='',extraHeaders:{
     'X-Export-Count':String(results.length),'X-Export-Complete':upper===null?'1':'0',
     'X-Export-Cursor':upper===null?'':encodeURIComponent(upper)
   }});
@@ -458,18 +462,19 @@ export async function allContacts(request,db,user,stages={}) {
   const sort=p.get('sort')||'email-asc';
   if(!Object.hasOwn(orderBy,sort))return reply({error:'Invalid sort order'},400);
   const order=' ORDER BY '+orderBy[sort];
-  const selected=scopedSql+' SELECT '+fields.join(',')+' FROM classified'+where+order;
+  const selected=scopedSql+' SELECT '+fields.join(',')+' FROM classified'+where;
   if(format) {
     if(p.get('batch')==='1'){
       const cursor=p.get('cursor')||'';
       if(cursor.length>2048||/[\x00-\x1f\x7f]/.test(cursor))return reply({error:'Invalid export cursor'},400);
-      return exportBatch(db,filter,format,cursor);
+      return exportBatch(db,filter,format,cursor,p.get('records')==='1');
     }
-    // Keep small exports in the selected sort order, but never load millions of rows.
+    // Randomize small downloads independently of the table sort. Large downloads
+    // use whole-file local bucket shuffling without a giant database query.
     const {results}=await db.prepare(selected+' LIMIT ?').bind(...args,exportBatchSize+1).all();
     if(results.length>exportBatchSize)return reply({error:'Large exports must be downloaded in batches from the administrator portal.'},413);
     if(p.has('expectedTotal')&&Number(p.get('expectedTotal'))!==results.length)return reply({error:'Directory count changed. Apply filters and retry.'},409);
-    return exportResponse(results,format);
+    return exportResponse(shuffleInPlace(results),format);
   }
   // The default directory contains millions of rows. Compute the exact total
   // from the lightweight status summary, and only resolve metadata for a
