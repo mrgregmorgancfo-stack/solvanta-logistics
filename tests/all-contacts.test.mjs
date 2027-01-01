@@ -85,3 +85,43 @@ test('CSV protects formulas and escapes quotes; malformed TXT fails safely',asyn
   sql.prepare("INSERT INTO preview_intake VALUES(?,NULL,NULL,NULL,NULL,NULL,'unknown',1,'{}')").run('bad\naddress@example.test');
   assert.equal((await allContacts(req('format=txt'),db,admin)).status,422);
 });
+
+test('multiple provider exclusions are exact, case-insensitive and preserve status',async()=>{
+  const {sql,db}=fixture();
+  const add=sql.prepare("INSERT INTO preview_intake VALUES(?, 'Provider sample', 'Japan', NULL, NULL, NULL, 'verified_business_domain', ?, '{}')");
+  for(const [email,restricted] of [
+    ['sales@GMAIL.COM',1],['contact@googlemail.com',0],['supplier@yahoo.co.jp',1],
+    ['hello@ymail.com',0],['sales@hotmail.com',1],['sales@hotmail.fr',0],
+    ['sales@outlook.com',0],['sales@proton.me',0],['sales@notgmail.com',0],
+    ['gmail.com@supplier.example',0],['sales@yahoo.com.example',0],['sales@custom.test',0]
+  ]) add.run(email,restricted);
+  const full=await (await allContacts(req(),db,admin)).json();
+  assert.equal(full.total,47);
+  const gmail=(await (await allContacts(req('excludeProviders=gmail'),db,admin)).json()).total;
+  assert.equal(gmail,45);
+  const combo='excludeProviders=gmail%2Cyahoo%2Chotmail';
+  const filtered=await (await allContacts(req(combo),db,admin)).json();
+  assert.equal(filtered.total,41);
+  const txt=await allContacts(req(combo+'&format=txt&page=2'),db,admin);
+  const emails=(await txt.text()).trim().split('\n');
+  assert.equal(emails.length,41);assert.equal(new Set(emails).size,41);
+  assert.ok(emails.includes('sales@outlook.com'));assert.ok(emails.includes('sales@notgmail.com'));
+  assert.ok(emails.includes('gmail.com@supplier.example'));assert.ok(emails.includes('sales@yahoo.com.example'));
+  for(const excluded of ['gmail.com','googlemail.com','yahoo.co.jp','ymail.com','hotmail.com','hotmail.fr']) assert.ok(!emails.some(e=>e.endsWith('@'+excluded)));
+  const csv=await allContacts(req(combo+'&format=csv'),db,admin);
+  assert.equal((await csv.text()).trim().split('\r\n').length,42);
+  const restricted=await (await allContacts(req(combo+'&status=Restricted'),db,admin)).json();
+  assert.equal(restricted.total,1);assert.equal(restricted.rows[0].status,'Restricted');
+  const search=await (await allContacts(req(combo+'&q=outlook'),db,admin)).json();
+  assert.equal(search.total,1);
+  const custom=await allContacts(req('excludeProviders=outlook%2Cproton&excludeDomains=%40CUSTOM.TEST%3B%20NotGmail.com&format=txt'),db,admin);
+  const customEmails=(await custom.text()).trim().split('\n');
+  assert.equal(customEmails.length,43);
+  assert.ok(!customEmails.includes('sales@custom.test'));
+  assert.ok(!customEmails.includes('sales@notgmail.com'));
+  assert.ok(!customEmails.includes('sales@outlook.com'));
+  assert.ok(!customEmails.includes('sales@proton.me'));
+  assert.equal((await allContacts(req('excludeProviders=unknown'),db,admin)).status,400);
+  assert.equal((await allContacts(req('excludeDomains=bad%20domain'),db,admin)).status,400);
+  assert.equal((await (await allContacts(req(),db,admin)).json()).total,47);
+});

@@ -19,6 +19,22 @@
 <label>Company<input name="company" maxlength="150" placeholder="Any company"></label>
 <label>Job title<input name="title" maxlength="150" placeholder="Any job title"></label>
 </div>
+<fieldset class="provider-filter">
+<legend>Exclude email providers</legend>
+<div class="provider-options">
+<label><input type="checkbox" name="excludeProvider" value="gmail"> Gmail</label>
+<label><input type="checkbox" name="excludeProvider" value="yahoo"> Yahoo</label>
+<label><input type="checkbox" name="excludeProvider" value="hotmail"> Hotmail</label>
+<label><input type="checkbox" name="excludeProvider" value="outlook"> Outlook / Live / MSN</label>
+<label><input type="checkbox" name="excludeProvider" value="icloud"> iCloud</label>
+<label><input type="checkbox" name="excludeProvider" value="aol"> AOL</label>
+<label><input type="checkbox" name="excludeProvider" value="proton"> Proton Mail</label>
+<label><input type="checkbox" name="excludeProvider" value="qq"> QQ</label>
+<label><input type="checkbox" name="excludeProvider" value="netease"> 163 / 126 Mail</label>
+</div>
+<label class="custom-domains">Other email domains<input name="excludeDomains" maxlength="1500" placeholder="e.g. mail.com, gmx.de" autocomplete="off" spellcheck="false" aria-describedby="provider-help"></label>
+<p id="provider-help">Select any combination, or enter exact domains separated by commas. Exclusions apply to the directory and both exports, not the saved contacts.</p>
+</fieldset>
 <div class="contact-filter-bottom"><button class="primary" type="submit">Apply filters</button><button type="button" id="resetContactFilters">Clear filters</button><p>Exports include all matching emails. Restricted contacts remain restricted; TXT contains addresses only.</p></div>
 </form>
 <div id="content" aria-live="polite">Checking administrator session…</div>

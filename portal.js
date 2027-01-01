@@ -23,7 +23,11 @@ const icon=k=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" strok
 $('nav').innerHTML=Object.entries(groups).map(([g,keys])=>'<strong>'+g+'</strong>'+keys.map(k=>`<a href="#${k}">${icon(k)}${names[k]}</a>`).join('')).join('');
 let view,page,rows,stages,serial=0;
 let contactFilters={};
-function applyContactFilters(){contactFilters={q:$('query').value,...Object.fromEntries(new FormData($('contactsFilters')))};page=1;load();}
+function applyContactFilters(){
+ const form=new FormData($('contactsFilters')),excludeProviders=form.getAll('excludeProvider').join(',');
+ form.delete('excludeProvider');
+ contactFilters={q:$('query').value,...Object.fromEntries(form),excludeProviders};page=1;load();
+}
 async function api(params,body){
  const r=await fetch('/api/procurement?'+new URLSearchParams(params),{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
  if(r.status===401||r.status===403){$('editor').close();$('identity').textContent='';throw Error('Sign in as an administrator on the Solvanta preview deployment.');}

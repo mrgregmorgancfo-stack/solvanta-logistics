@@ -37,6 +37,37 @@ const headers = {'Cache-Control':'private, no-store','X-Content-Type-Options':'n
 const reply = (data,status=200) => Response.json(data,{status,headers});
 const size = 25;
 
+// Provider groups use exact mailbox domains so company domains containing a brand name remain visible.
+const providerDomains = Object.freeze({
+  gmail:['gmail.com','googlemail.com'],
+  yahoo:['yahoo.com','ymail.com','rocketmail.com','yahoo.co.uk','yahoo.co.jp','yahoo.co.in','yahoo.in','yahoo.com.au','yahoo.co.nz','yahoo.com.tw','yahoo.com.hk','yahoo.com.sg','yahoo.com.my','yahoo.co.id','yahoo.co.th','yahoo.com.vn','yahoo.com.ph','yahoo.ca','yahoo.de','yahoo.fr','yahoo.es','yahoo.it','yahoo.com.br','yahoo.com.mx','yahoo.com.ar','yahoo.co.kr','yahoo.ie','yahoo.gr','yahoo.dk','yahoo.se','yahoo.no','yahoo.fi','yahoo.co.za','yahoo.ae','yahoo.com.tr','yahoo.pl'],
+  hotmail:['hotmail.com','hotmail.co.uk','hotmail.fr','hotmail.de','hotmail.it','hotmail.es','hotmail.ca','hotmail.com.au','hotmail.co.jp','hotmail.com.br','hotmail.com.mx','hotmail.co.nz','hotmail.nl','hotmail.be','hotmail.se','hotmail.dk','hotmail.no','hotmail.gr','hotmail.com.tr','hotmail.co.th','hotmail.com.hk','hotmail.com.tw','hotmail.com.sg','hotmail.co.za','hotmail.ch','hotmail.at'],
+  outlook:['outlook.com','outlook.co.uk','outlook.fr','outlook.de','outlook.es','outlook.it','outlook.jp','outlook.com.au','outlook.com.br','outlook.com.tr','live.com','live.co.uk','live.fr','live.de','live.it','live.nl','live.ca','live.com.au','live.co.jp','live.com.mx','live.com.sg','live.com.my','live.com.tw','live.com.hk','live.se','live.dk','live.no','live.be','live.at','live.ie','live.cn','msn.com'],
+  icloud:['icloud.com','me.com','mac.com'],
+  aol:['aol.com','aim.com','aol.co.uk','aol.de','aol.fr'],
+  proton:['proton.me','protonmail.com','protonmail.ch','pm.me'],
+  qq:['qq.com','foxmail.com'],
+  netease:['163.com','126.com','yeah.net','vip.163.com','vip.126.com']
+});
+
+export function excludedDomains(params) {
+  const providers=(params.get('excludeProviders')||'').split(',').map(v=>v.trim().toLowerCase()).filter(Boolean);
+  const raw=params.get('excludeDomains')||'';
+  if(providers.length>Object.keys(providerDomains).length||raw.length>1500) throw new Error('Too many email exclusions');
+  const domains=new Set();
+  for(const provider of providers) {
+    if(!Object.hasOwn(providerDomains,provider)) throw new Error('Invalid email provider');
+    for(const domain of providerDomains[provider]) domains.add(domain);
+  }
+  const custom=raw.toLowerCase().split(/[\s,;]+/).filter(Boolean).map(v=>v.replace(/^@/,''));
+  if(custom.length>30) throw new Error('Enter up to 30 additional email domains');
+  for(const domain of custom) {
+    if(domain.length>253||! /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain)) throw new Error('Enter valid email domains, e.g. mail.com');
+    domains.add(domain);
+  }
+  return [...domains].sort();
+}
+
 export function filters(params) {
   const predicates=[], args=[];
   const status=params.get('status')||'';
@@ -47,6 +78,11 @@ export function filters(params) {
   for(const [key,field] of [['country','country'],['category','product_category'],['company','company_name'],['title','job_title']]) {
     const value=(params.get(key)||'').trim().slice(0,150);
     if(value) { predicates.push(`instr(lower(coalesce(${field},'')),lower(?))>0`); args.push(value); }
+  }
+  const exclusions=excludedDomains(params);
+  if(exclusions.length) {
+    predicates.push("(CASE WHEN instr(email,'@')>0 THEN substr(email,instr(email,'@')+1) ELSE '' END) NOT IN (SELECT value FROM json_each(?))");
+    args.push(JSON.stringify(exclusions));
   }
   const q=(params.get('q')||'').trim().slice(0,150);
   if(q) {
