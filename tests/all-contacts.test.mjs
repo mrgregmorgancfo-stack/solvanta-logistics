@@ -397,3 +397,40 @@ test('exclusions combine with inclusion and use identical count, provider facet 
  assert.equal((await results({...base,excludeEmailKeyword:"' OR 1=1 --"})).total,11);
  assert.equal((await results(base)).total,11);
 });
+
+test('batched CSV/TXT exports use nonoverlapping normalized ranges and identical filtered counts',async()=>{
+ const {sql,db}=fixture();
+ sql.exec("CREATE INDEX idx_export_fixture ON preview_intake(lower(trim(email)))");
+ sql.exec("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<20001) INSERT INTO preview_intake SELECT printf('test%05d@factory.cn',x), 'Fixture', 'China', NULL, NULL, NULL, 'unknown', 0, 'Apify test' FROM n");
+ sql.exec("INSERT INTO suppliers VALUES ('before','Before','China','Parts','!before@factory.cn'), ('after','After','China','Parts','zzzz@factory.cn')");
+ const params=new URLSearchParams({domainSuffix:'.cn',excludeEmailPrefix:'test00001',excludeEmailKeyword:'test00002'});
+ const expected=(await (await allContacts(req(params.toString()),db,admin)).json()).total;
+ assert.equal(expected,20001);
+ let previousEmails;
+ for(const format of ['txt','csv']){
+  const emails=[];let cursor='',complete=false,reported=0,headers=0;
+  do{
+   const response=await allContacts(req(new URLSearchParams({...Object.fromEntries(params),format,batch:'1',cursor}).toString()),db,admin);
+   assert.equal(response.status,200);
+   reported+=Number(response.headers.get('X-Export-Count'));
+   complete=response.headers.get('X-Export-Complete')==='1';
+   if(!complete){const next=decodeURIComponent(response.headers.get('X-Export-Cursor'));assert.ok(next>cursor);cursor=next;}
+   const lines=(await response.text()).split(format==='csv'?'\r\n':'\n').filter(Boolean);
+   if(format==='csv'&&lines[0]?.startsWith('"Email"')){headers++;lines.shift();}
+   for(const line of lines)emails.push(format==='csv'?line.match(/^"([^"]+)"/)[1]:line);
+  }while(!complete);
+  assert.equal(reported,expected);assert.equal(emails.length,expected);assert.equal(new Set(emails).size,expected);
+  assert.equal(emails[0],'!before@factory.cn');assert.equal(emails.at(-1),'zzzz@factory.cn');
+  if(format==='csv'){assert.equal(headers,1);assert.deepEqual(emails,previousEmails);}
+  previousEmails=emails;
+ }
+ assert.equal((await allContacts(req(params.toString()+'&format=txt'),db,admin)).status,413);
+});
+
+test('export detects an outdated matching count and literal cursor metacharacters',async()=>{
+ const {sql,db}=fixture();
+ assert.equal((await allContacts(req('format=csv&expectedTotal=34'),db,admin)).status,409);
+ assert.equal((await allContacts(req('format=txt&expectedTotal=35'),db,admin)).status,200);
+ const r=await allContacts(req(new URLSearchParams({format:'txt',batch:'1',cursor:"$&@example.test"}).toString()),db,admin);
+ assert.equal(r.status,200);assert.equal(Number(r.headers.get('X-Export-Count')),35);
+});

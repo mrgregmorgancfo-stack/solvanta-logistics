@@ -320,7 +320,7 @@ export function filters(params) {
   if(source){
     if(source!=='apify')throw new Error('Invalid contact source');
     // Match recorded Apify provenance even when a higher-priority directory row wins deduplication.
-    predicates.push("email IN (SELECT lower(trim(email)) FROM preview_intake WHERE lower(source) LIKE '%apify%')");
+    predicates.push("EXISTS (SELECT 1 FROM preview_intake AS i WHERE lower(trim(i.email))=classified.email AND lower(i.source) LIKE '%apify%')");
   }
   const verificationCheck=params.get('verificationCheck')||'';
   if(verificationCheck){
@@ -364,7 +364,7 @@ export function csvCell(value) {
   if(/^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/u.test(s)) s="'"+s;
   return '"'+s.replaceAll('"','""')+'"';
 }
-function exportResponse(rows,format) {
+function exportResponse(rows,format,{includeHeader=true,extraHeaders={}}={}) {
   // Do not silently alter malformed legacy email values in a line-based export.
   if(format==='txt' && rows.some(row=>/[\r\n]/.test(row.email))) {
     return reply({error:'A legacy address contains a line break. Correct that record before exporting TXT.'},422);
@@ -375,7 +375,7 @@ function exportResponse(rows,format) {
   const body=new ReadableStream({
     pull(controller) {
       let chunk='';
-      if(first) { first=false; if(csv) chunk='\uFEFF'+labels.map(csvCell).join(',')+sep; }
+      if(first) { first=false; if(csv&&includeHeader) chunk='\uFEFF'+labels.map(csvCell).join(',')+sep; }
       const end=Math.min(index+256,rows.length);
       while(index<end) {
         const row=rows[index++];
@@ -385,9 +385,31 @@ function exportResponse(rows,format) {
       if(index===rows.length) controller.close();
     }
   });
-  return new Response(body,{headers:{...headers,
+  return new Response(body,{headers:{...headers,...extraHeaders,
     'Content-Type':csv?'text/csv; charset=utf-8':'text/plain; charset=utf-8',
     'Content-Disposition':`attachment; filename="solvanta-all-contacts.${format}"`
+  }});
+}
+
+// Key ranges are disjoint in SQLite's normalized-email ordering. Restrict each
+// source BEFORE grouping so no batch repeatedly materializes the entire directory.
+export const exportBatchSize=10000;
+export function exportRangeSql(cursor,upper){
+  const range=column=>`lower(trim(${column}))>${sqlLiteral(cursor)}`+(upper===null?'':` AND lower(trim(${column}))<=${sqlLiteral(upper)}`);
+  return classifiedSql
+    .replace('FROM supplier_directory\n  UNION ALL',()=> 'FROM supplier_directory WHERE '+range('email')+'\n  UNION ALL')
+    .replace('FROM preview_intake\n  UNION ALL',()=> 'FROM preview_intake WHERE '+range('email')+'\n  UNION ALL')
+    .replace('FROM suppliers\n), normalized',()=> 'FROM suppliers WHERE '+range('general_email')+'\n), normalized');
+}
+export async function exportBatch(db,filter,format,cursor){
+  // The preview expression index makes this a bounded seek rather than a full scan.
+  const bound=await db.prepare("SELECT max(email) AS upper FROM (SELECT lower(trim(email)) AS email FROM preview_intake WHERE lower(trim(email))>? ORDER BY lower(trim(email)) LIMIT ?)").bind(cursor,exportBatchSize).first();
+  const upper=bound.upper??null;
+  if(upper!==null&&upper===cursor)throw new Error('Export cursor did not advance');
+  const {results}=await db.prepare(exportRangeSql(cursor,upper)+' SELECT '+fields.join(',')+' FROM classified'+filter.where+' ORDER BY email ASC').bind(...filter.args).all();
+  return exportResponse(results,format,{includeHeader:cursor==='',extraHeaders:{
+    'X-Export-Count':String(results.length),'X-Export-Complete':upper===null?'1':'0',
+    'X-Export-Cursor':upper===null?'':encodeURIComponent(upper)
   }});
 }
 
@@ -425,7 +447,15 @@ export async function allContacts(request,db,user,stages={}) {
   const order=' ORDER BY '+orderBy[sort];
   const selected=scopedSql+' SELECT '+fields.join(',')+' FROM classified'+where+order;
   if(format) {
-    const {results}=await db.prepare(selected).bind(...args).all();
+    if(p.get('batch')==='1'){
+      const cursor=p.get('cursor')||'';
+      if(cursor.length>2048||/[\x00-\x1f\x7f]/.test(cursor))return reply({error:'Invalid export cursor'},400);
+      return exportBatch(db,filter,format,cursor);
+    }
+    // Keep small exports in the selected sort order, but never load millions of rows.
+    const {results}=await db.prepare(selected+' LIMIT ?').bind(...args,exportBatchSize+1).all();
+    if(results.length>exportBatchSize)return reply({error:'Large exports must be downloaded in batches from the administrator portal.'},413);
+    if(p.has('expectedTotal')&&Number(p.get('expectedTotal'))!==results.length)return reply({error:'Directory count changed. Apply filters and retry.'},409);
     return exportResponse(results,format);
   }
   const query=scopedSql+' SELECT '+fields.join(',')+', count(*) OVER() AS total FROM classified'+where+order+' LIMIT ? OFFSET ?';

@@ -357,8 +357,8 @@ async function load(){
  if(view==='Verified')$('actions').innerHTML+='<button id="access">Supplier access</button>';
  if(view==='AllContacts'){
    if(!catalogueStats)knownProviders=data.providers||knownProviders;providerSuggestions();showProviderSelections();loadProviderCatalogue();
-   const link=format=>'/api/procurement?'+new URLSearchParams({view,...contactFilters,format});
-   $('actions').innerHTML='<span id="matchingEmailCount" class="contact-match-total" role="status" data-total="'+esc(data.total.toLocaleString())+'"></span><a class="btn" data-contact-export href="'+esc(link('csv'))+'">Export CSV</a><a class="btn" data-contact-export href="'+esc(link('txt'))+'">Export TXT</a>';
+   const link=format=>'/api/procurement?'+new URLSearchParams({view,...contactFilters,format,expectedTotal:data.total});
+   $('actions').innerHTML='<span id="matchingEmailCount" class="contact-match-total" role="status" data-total="'+esc(data.total.toLocaleString())+'"></span><a class="btn" data-contact-export data-total="'+data.total+'" href="'+esc(link('csv'))+'">Export CSV</a><a class="btn" data-contact-export data-total="'+data.total+'" href="'+esc(link('txt'))+'">Export TXT</a>';
    syncProviderPending();
  }
  if(view==='Reports'&&rows.length)$('actions').innerHTML='<button id="download">Export CSV</button>';
@@ -403,6 +403,44 @@ function edit(kind,r={}){
  catch(err){form.querySelector('#error').textContent=err.message;btn.disabled=false;}
  };
 }
+let exportRunning=false;
+document.addEventListener('click',async e=>{
+ const link=e.target.closest('a[data-contact-export]');if(!link)return;
+ const expected=Number(link.dataset.total);
+ if(expected<=10000)return;
+ e.preventDefault();
+ if(exportRunning)return;
+ if(!window.showSaveFilePicker){alert('Large exports require a Chromium browser that supports saving files directly. Open this portal in Chrome or Edge.');return;}
+ const url=new URL(link.href),format=url.searchParams.get('format');
+ exportRunning=true;
+ let writer;
+ const progress=document.createElement('p');progress.className='contact-match-total';progress.setAttribute('role','status');
+ $('actions').after(progress);progress.textContent='Preparing '+format.toUpperCase()+' export…';
+ try{
+   const handle=await window.showSaveFilePicker({suggestedName:'solvanta-all-contacts.'+format,types:[{description:format.toUpperCase()+' file',accept:{[format==='csv'?'text/csv':'text/plain']:['.'+format]}}]});
+   writer=await handle.createWritable();
+   url.searchParams.set('batch','1');url.searchParams.set('sort','email-asc');
+   let total=0,cursor='',complete=false;
+   do{
+     url.searchParams.set('cursor',cursor);
+     const response=await fetch(url,{cache:'no-store'});
+     if(!response.ok)throw new Error('Export batch failed (HTTP '+response.status+').');
+     const count=Number(response.headers.get('X-Export-Count')),next=response.headers.get('X-Export-Cursor');
+     complete=response.headers.get('X-Export-Complete')==='1';
+     if(!response.headers.has('X-Export-Count')||!Number.isSafeInteger(count)||count<0||(!complete&&(!next||decodeURIComponent(next)===cursor)))throw Error('Invalid export batch.');
+     if(total+count>expected)throw Error('Directory count changed during export. Apply filters and retry.');
+     await writer.write(await response.arrayBuffer());total+=count;
+     if(!complete)cursor=decodeURIComponent(next);
+     progress.textContent='Exporting '+format.toUpperCase()+': '+total.toLocaleString()+' / '+expected.toLocaleString()+' emails (A–Z).';
+   }while(!complete);
+   if(total!==expected)throw Error('The exported total changed. Apply filters and retry.');
+   await writer.close();writer=null;
+   progress.textContent='Export complete: '+total.toLocaleString()+' unique emails ('+format.toUpperCase()+').';
+ }catch(error){
+   if(writer)try{await writer.abort();}catch{}
+   progress.textContent=error.name==='AbortError'?'Export cancelled.':'Export not saved: '+error.message;
+ }finally{exportRunning=false;}
+});
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.new)edit(b.dataset.new);
