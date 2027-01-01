@@ -244,12 +244,37 @@ function includeProviderSelection(params,predicates,args) {
   if(clauses.length)predicates.push('('+clauses.join(' OR ')+')');
 }
 
+// Match literal email beginnings and whole domain-label suffixes; OR within
+// each comma-separated field, AND between fields. Avoid wildcard semantics.
+function affixTerms(params,key){
+  const raw=params.get(key)||'';
+  if(raw.length>1500)throw new Error('Email prefix or domain suffix filter is too long');
+  const terms=[...new Set(raw.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+  if(terms.length>30)throw new Error('Enter at most 30 prefixes or suffixes');
+  if(key==='emailPrefix'){
+    if(terms.some(term=>term.length>65||!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@?$/.test(term)))throw new Error('Enter email prefixes such as sales@ or info@');
+    return terms;
+  }
+  const suffixes=terms.map(term=>term.replace(/^\./,''));
+  if(suffixes.some(term=>term.length>253||!term.split('.').every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))))throw new Error('Enter domain suffixes such as .cn, .de or .co.uk');
+  return [...new Set(suffixes)];
+}
+function affixConditions(params,embedded=false){
+  const prefix=affixTerms(params,'emailPrefix'),suffix=affixTerms(params,'domainSuffix');
+  const conditions=[],args=[];
+  const values=terms=>{const json=JSON.stringify(terms);if(embedded)return sqlLiteral(json);args.push(json);return '?';};
+  if(prefix.length)conditions.push(`EXISTS (SELECT 1 FROM json_each(${values(prefix)}) AS prefixes WHERE substr(email,1,length(prefixes.value))=prefixes.value COLLATE NOCASE)`);
+  if(suffix.length)conditions.push(`EXISTS (SELECT 1 FROM json_each(${values(suffix)}) AS suffixes WHERE domain=suffixes.value COLLATE NOCASE OR substr(domain,-length(suffixes.value)-1)='.'||suffixes.value COLLATE NOCASE)`);
+  return {conditions,args};
+}
+
 // Narrow selective filters before grouping full contact metadata. All sources still
 // participate for each selected address, so restriction precedence is unchanged.
 export function scopedClassifiedSql(params){
   const isApify=params.get('source')==='apify', verification=params.get('verificationCheck')||'';
   const selective=['risk','format_review','route','unknown'].includes(verification);
-  if(!isApify&&!selective)return classifiedSql;
+  const affixes=affixConditions(params,true).conditions;
+  if(!isApify&&!selective&&!affixes.length)return classifiedSql;
   const intake="SELECT lower(trim(email)) AS email FROM preview_intake WHERE trim(email)<>''"+(isApify?" AND lower(source) LIKE '%apify%'":"");
   const candidates=isApify?intake:intake+" UNION ALL SELECT lower(trim(email)) FROM supplier_directory WHERE email IS NOT NULL AND trim(email)<>'' UNION ALL SELECT lower(trim(general_email)) FROM suppliers WHERE general_email IS NOT NULL AND trim(general_email)<>''";
   const condition={
@@ -258,7 +283,8 @@ export function scopedClassifiedSql(params){
     route:"domain IN (SELECT domain FROM preview_email_domain_checks WHERE status IN ('mx_present','implicit_mx'))",
     unknown:"domain IN (SELECT domain FROM preview_email_domain_checks WHERE status='unknown')"
   }[verification];
-  return classifiedSql.replace('WITH raw AS (',`WITH candidate_addresses AS (${candidates}), candidate_domains AS (SELECT email,${domainSql} AS domain FROM candidate_addresses), target_emails AS (SELECT DISTINCT email FROM candidate_domains${condition?' WHERE '+condition:''}), raw AS (`)
+  const scope=[condition,...affixes].filter(Boolean).join(' AND ');
+  return classifiedSql.replace('WITH raw AS (',`WITH candidate_addresses AS (${candidates}), candidate_domains AS (SELECT email,${domainSql} AS domain FROM candidate_addresses), target_emails AS (SELECT DISTINCT email FROM candidate_domains${scope?' WHERE '+scope:''}), raw AS (`)
     .replace('FROM supplier_directory\n  UNION ALL','FROM supplier_directory WHERE lower(trim(email)) IN (SELECT email FROM target_emails)\n  UNION ALL')
     .replace('FROM preview_intake\n  UNION ALL','FROM preview_intake WHERE lower(trim(email)) IN (SELECT email FROM target_emails)\n  UNION ALL')
     .replace('FROM suppliers\n), normalized','FROM suppliers WHERE lower(trim(general_email)) IN (SELECT email FROM target_emails)\n), normalized');
@@ -266,6 +292,7 @@ export function scopedClassifiedSql(params){
 
 export function filters(params) {
   const predicates=[], args=[];
+  const affixes=affixConditions(params);predicates.push(...affixes.conditions);args.push(...affixes.args);
   const source=params.get('source')||'';
   if(source){
     if(source!=='apify')throw new Error('Invalid contact source');

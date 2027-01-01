@@ -325,3 +325,25 @@ test('DNS and format review flags are independent from directory status',async()
  assert.equal((await (await allContacts(req('verificationCheck=route'),db,admin)).json()).total,36);
  assert.equal((await allContacts(req('verificationCheck=invalid'),db,admin)).status,400);
 });
+
+
+test('literal prefixes and domain-label suffixes work together across all sources',async()=>{
+ const {sql,db}=fixture();
+ const add=sql.prepare("INSERT INTO preview_intake VALUES(?, 'Fixture', NULL, NULL, NULL, NULL, 'unverified_not_checked', 0, 'Apify test')");
+ for(const email of ['sales@factory.cn','INFO@company.de','sales@school.edu','info@charity.org','sales2@factory.cn','sales@factory.cn.example','info@company.deceptive','contact@firm.co.uk','sales_@factory.cn','sales@branch.factory.co.uk'])add.run(email);
+ sql.exec("INSERT INTO suppliers VALUES ('additional','General only','China','Parts','sales@other.cn')");
+ const results=async params=>await (await allContacts(req(new URLSearchParams(params).toString()),db,admin)).json();
+ const valid=await results({emailPrefix:'SALES@, info@',domainSuffix:'.cn, .de, .edu, .org'});
+ assert.equal(valid.total,5);
+ assert.deepEqual(valid.rows.map(r=>r.email).sort(),['info@charity.org','info@company.de','sales@factory.cn','sales@other.cn','sales@school.edu']);
+ assert.equal((await results({emailPrefix:'sales@',domainSuffix:'.cn',source:'apify'})).total,1);
+ assert.equal((await results({emailPrefix:'sales_@',domainSuffix:'cn'})).total,1);
+ assert.equal((await results({domainSuffix:'.co.uk'})).total,2);
+ assert.equal((await results({domainSuffix:'.de',format:'providers'})).stats.total,1);
+ const txt=await allContacts(req('emailPrefix=info%40&domainSuffix=.org&format=txt'),db,admin);
+ assert.equal(await txt.text(),'info@charity.org\n');
+ const csv=await allContacts(req('emailPrefix=sales%40&domainSuffix=.cn&format=csv'),db,admin);
+ assert.equal((await csv.text()).trim().split('\r\n').length,3);
+ assert.equal((await allContacts(req('domainSuffix=.bad..suffix'),db,admin)).status,400);
+ assert.equal((await allContacts(req('emailPrefix=a%40b'),db,admin)).status,400);
+});

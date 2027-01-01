@@ -25,7 +25,7 @@ let view,page,rows,stages,serial=0;
 let contactFilters={},knownProviders=[],providerCatalogue=null,cataloguePending=false,catalogueStats=null,catalogueKey='',catalogueRequest=0,catalogueFailed=false;
 let domainCounts=new Map(),brandCounts=new Map();
 const catalogueCache=new Map();
-const facetKeys=['q','status','source','verificationCheck','country','category','company','title','excludeProviders','excludeDomains'];
+const facetKeys=['q','status','source','verificationCheck','emailPrefix','domainSuffix','country','category','company','title','excludeProviders','excludeDomains'];
 const catalogueParams=()=>Object.fromEntries([['view','AllContacts'],['format','providers'],...facetKeys.filter(k=>contactFilters[k]).map(k=>[k,contactFilters[k]])]);
 const catalogueScope=()=>new URLSearchParams(catalogueParams()).toString();
 const displayCount=n=>n==null?'—':n.toLocaleString();
@@ -84,6 +84,20 @@ function ensureVerificationFilters(){
  }
 }
 ensureVerificationFilters();
+function ensureAffixFilters(){
+ const grid=document.querySelector('.contact-filter-grid');
+ if(!grid)return;
+ for(const [name,label,placeholder,title] of [
+  ['emailPrefix','Email prefix','sales@, info@','Match email beginnings; separate multiple prefixes with commas'],
+  ['domainSuffix','Domain suffix','.cn, .de, .edu, .org','Match domain endings; separate multiple suffixes with commas']
+ ]){
+  if(grid.querySelector('input[name="'+name+'"]'))continue;
+  const el=document.createElement('label'),input=document.createElement('input');el.textContent=label;
+  input.name=name;input.maxLength=1500;input.placeholder=placeholder;input.title=title;input.autocomplete='off';input.spellcheck=false;
+  el.append(input);grid.append(el);
+ }
+}
+ensureAffixFilters();
 const statsNote=$('statsNote')||document.createElement('p');
 if(!statsNote.isConnected){statsNote.id='statsNote';$('stats').after(statsNote);}
 const baseStatsNote='Email totals are unique across all contact sources. Verified refers to existing business-contact evidence, not mailbox deliverability. Restricted emails are counted separately.';
