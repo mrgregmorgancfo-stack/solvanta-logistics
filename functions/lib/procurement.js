@@ -93,7 +93,12 @@ export async function procurement(request,db,user,contactDb=db){
       } catch {/* Optional evidence table may not be available on older preview databases. */}
     }
     return reply(result);
-  } catch {return fail('Portal data temporarily unavailable. Please retry.',503);}
+  } catch(error) {
+    const msg=String(error?.message||'');
+    const reason=/timeout|timed out|deadline/i.test(msg)?'timeout':/overload|limit|too many|resource/i.test(msg)?'resource-limit':/D1|SQL|database/i.test(msg)?'database-query':'unexpected';
+    console.warn('Portal request failed',reason);
+    return fail('Portal data temporarily unavailable ('+reason+'). Please retry.',503);
+  }
 }
 
 
