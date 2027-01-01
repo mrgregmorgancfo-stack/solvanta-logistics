@@ -369,7 +369,7 @@ export function filters(params) {
     predicates.push('('+fields.map(f=>`instr(lower(coalesce(${f},'')),lower(?))>0`).join(' OR ')+')');
     args.push(...fields.map(()=>q));
   }
-  return {where:predicates.length?' WHERE '+predicates.join(' AND '):'',args};
+  return {where:predicates.length?' WHERE '+predicates.join(' AND '):'',args,requiresMetadata:['q','country','category','company','title'].some(key=>(params.get(key)||'').trim())};
 }
 
 // Quote and neutralize spreadsheet formulas in untrusted CSV fields.
@@ -411,19 +411,24 @@ function exportResponse(rows,format,{includeHeader=true,extraHeaders={},recordBa
 // Key ranges are disjoint in SQLite's normalized-email ordering. Restrict each
 // source BEFORE grouping so no batch repeatedly materializes the entire directory.
 export const exportBatchSize=10000;
-export function exportRangeSql(cursor,upper){
+export function exportRangeSql(cursor,upper,lightweight=false){
   const range=column=>`lower(trim(${column}))>${sqlLiteral(cursor)}`+(upper===null?'':` AND lower(trim(${column}))<=${sqlLiteral(upper)}`);
+  if(lightweight)return lightweightClassifiedSql
+    .replace('FROM supplier_directory WHERE ',()=> 'FROM supplier_directory WHERE '+range('email')+' AND ')
+    .replace('FROM preview_intake WHERE ',()=> 'FROM preview_intake WHERE '+range('email')+' AND ')
+    .replace('FROM suppliers WHERE ',()=> 'FROM suppliers WHERE '+range('general_email')+' AND ');
   return classifiedSql
     .replace('FROM supplier_directory\n  UNION ALL',()=> 'FROM supplier_directory WHERE '+range('email')+'\n  UNION ALL')
     .replace('FROM preview_intake\n  UNION ALL',()=> 'FROM preview_intake WHERE '+range('email')+'\n  UNION ALL')
     .replace('FROM suppliers\n), normalized',()=> 'FROM suppliers WHERE '+range('general_email')+'\n), normalized');
 }
-export async function exportBatch(db,filter,format,cursor,recordBatch=false){
+export async function exportBatch(db,filter,format,cursor,recordBatch=false,batchSize=exportBatchSize){
   // The preview expression index makes this a bounded seek rather than a full scan.
-  const bound=await db.prepare("SELECT max(email) AS upper FROM (SELECT lower(trim(email)) AS email FROM preview_intake WHERE lower(trim(email))>? ORDER BY lower(trim(email)) LIMIT ?)").bind(cursor,exportBatchSize).first();
+  const bound=await db.prepare("SELECT max(email) AS upper FROM (SELECT lower(trim(email)) AS email FROM preview_intake WHERE lower(trim(email))>? ORDER BY lower(trim(email)) LIMIT ?)").bind(cursor,batchSize).first();
   const upper=bound.upper??null;
   if(upper!==null&&upper===cursor)throw new Error('Export cursor did not advance');
-  const {results}=await db.prepare(exportRangeSql(cursor,upper)+' SELECT '+fields.join(',')+' FROM classified'+filter.where+' ORDER BY email ASC').bind(...filter.args).all();
+  const lightweight=format==='txt'&&!filter.requiresMetadata;
+  const {results}=await db.prepare(exportRangeSql(cursor,upper,lightweight)+' SELECT '+(format==='txt'?'email':fields.join(','))+' FROM classified'+filter.where+' ORDER BY email ASC').bind(...filter.args).all();
   return exportResponse(results,format,{recordBatch,includeHeader:cursor==='',extraHeaders:{
     'X-Export-Count':String(results.length),'X-Export-Complete':upper===null?'1':'0',
     'X-Export-Cursor':upper===null?'':encodeURIComponent(upper)
@@ -467,7 +472,9 @@ export async function allContacts(request,db,user,stages={}) {
     if(p.get('batch')==='1'){
       const cursor=p.get('cursor')||'';
       if(cursor.length>2048||/[\x00-\x1f\x7f]/.test(cursor))return reply({error:'Invalid export cursor'},400);
-      return exportBatch(db,filter,format,cursor,p.get('records')==='1');
+      const batchSize=Number(p.get('batchSize')||exportBatchSize);
+      if(!Number.isSafeInteger(batchSize)||batchSize<1000||batchSize>exportBatchSize)return reply({error:'Invalid export batch size'},400);
+      return exportBatch(db,filter,format,cursor,p.get('records')==='1',batchSize);
     }
     // Randomize small downloads independently of the table sort. Large downloads
     // use whole-file local bucket shuffling without a giant database query.

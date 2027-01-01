@@ -58,3 +58,41 @@ export async function writeRandomizedExport({directory,writer,expected,fetchBatc
   await Promise.allSettled(streams.map(stream=>stream.abort()));
  }
 }
+
+// Retries are performed BEFORE a batch reaches the shuffle writer. A failed
+// request never advances the cursor or appends any records; reduced batch sizes
+// use the same exclusive lower bound, so ranges remain nonoverlapping.
+export function createExportBatchFetcher({url,fetchImpl=fetch,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),onRetry=()=>{},maxAttempts=7}){
+ let batchSize=10000;
+ const retryable=new Set([408,429,500,502,503,504,520,521,522,523,524]);
+ return async cursor=>{
+  for(let attempt=1;attempt<=maxAttempts;attempt++){
+   const request=new URL(url);
+   request.searchParams.set('cursor',cursor);
+   request.searchParams.set('batchSize',String(batchSize));
+   let response,lastError;
+   try{response=await fetchImpl(request,{cache:'no-store'});}
+   catch(error){if(error.name==='AbortError')throw error;lastError=error;}
+   if(response?.ok){
+    try{
+     const data=await response.json();
+     const count=response.headers.get('X-Export-Count'),complete=response.headers.get('X-Export-Complete');
+     if(count===null||!['0','1'].includes(complete))throw Error('Invalid export batch headers.');
+     return {...data,count:Number(count),complete:complete==='1',next:decodeURIComponent(response.headers.get('X-Export-Cursor')||'')};
+    }catch(error){lastError=error;}
+   }else if(response&&!retryable.has(response.status)){
+    if(response.status===401||response.status===403)throw Error('Administrator session expired or access denied. Sign in and retry.');
+    let detail='';try{const body=await response.json();if(typeof body.error==='string')detail=': '+body.error;}catch{}
+    throw Error('Export batch failed (HTTP '+response.status+')'+detail);
+   }
+   const reason=response&&!response.ok?'HTTP '+response.status:(lastError?.message||'network interruption');
+   if(attempt===maxAttempts)throw Error('Export batch still unavailable after '+maxAttempts+' attempts ('+reason+'). Please try again.');
+   if(attempt>=2)batchSize=Math.max(1000,Math.floor(batchSize/2));
+   const retryAfter=response?.headers.get('Retry-After');
+   const serverDelay=retryAfter?(Number.isFinite(Number(retryAfter))?Number(retryAfter)*1000:Date.parse(retryAfter)-Date.now()):0;
+   const delay=Math.min(60000,Math.max(1000*2**(attempt-1),Number.isFinite(serverDelay)?serverDelay:0));
+   onRetry({attempt,maxAttempts,reason,batchSize,delay});
+   await sleep(delay);
+  }
+ };
+}

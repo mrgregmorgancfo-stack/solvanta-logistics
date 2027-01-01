@@ -419,21 +419,18 @@ document.addEventListener('click',async e=>{
  try{
    const handle=await window.showSaveFilePicker({suggestedName:'solvanta-all-contacts.'+format,types:[{description:format.toUpperCase()+' file',accept:{[format==='csv'?'text/csv':'text/plain']:['.'+format]}}]});
    writer=await handle.createWritable();
-   const {writeRandomizedExport}=await import('/randomized-export.js?v=1');
+   const {writeRandomizedExport,createExportBatchFetcher}=await import('/randomized-export.js?v=2');
    root=await navigator.storage.getDirectory();
    tempName='solvanta-export-'+crypto.randomUUID();
    const directory=await root.getDirectoryHandle(tempName,{create:true});
    url.searchParams.set('batch','1');url.searchParams.set('records','1');url.searchParams.set('sort','email-asc');
-   const total=await writeRandomizedExport({directory,writer,expected,
-     fetchBatch:async cursor=>{
-       url.searchParams.set('cursor',cursor);
-       const response=await fetch(url,{cache:'no-store'});
-       if(!response.ok)throw Error('Export batch failed (HTTP '+response.status+').');
-       if(!response.headers.has('X-Export-Count'))throw Error('Invalid export batch.');
-       const data=await response.json();
-       return {...data,count:Number(response.headers.get('X-Export-Count')),complete:response.headers.get('X-Export-Complete')==='1',next:decodeURIComponent(response.headers.get('X-Export-Cursor')||'')};
-     },
+   let collected=0;
+   const fetchBatch=createExportBatchFetcher({url,onRetry:({attempt,maxAttempts,reason,batchSize,delay})=>{
+      progress.textContent='Retrying interrupted '+format.toUpperCase()+' batch ('+reason+', '+attempt+'/'+maxAttempts+', '+batchSize.toLocaleString()+' records) in '+Math.ceil(delay/1000)+'s. Collected '+collected.toLocaleString()+' / '+expected.toLocaleString()+'.';
+   }});
+   const total=await writeRandomizedExport({directory,writer,expected,fetchBatch,
      onProgress:(phase,count,expected)=>{
+       if(phase==='collect')collected=count;
        progress.textContent=(phase==='collect'?'Collecting and mixing ':'Saving randomized ')+format.toUpperCase()+': '+count.toLocaleString()+' / '+expected.toLocaleString()+' emails.';
      }
    });

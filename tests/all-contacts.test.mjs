@@ -467,3 +467,31 @@ test('record batches preserve CSV multiline data and TXT records for cross-batch
  const txt=await (await allContacts(req('format=txt&batch=1&records=1'),db,admin)).json();
  assert.equal(txt.header,'');assert.ok(txt.records.every(r=>r.endsWith('\n')));
 });
+
+test('adaptive TXT batches preserve the same filtered unique emails as CSV even when batch sizes change',async()=>{
+ const {sql,db}=fixture();
+ sql.exec("CREATE INDEX idx_export_fixture ON preview_intake(lower(trim(email)))");
+ sql.exec("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<3300) INSERT INTO preview_intake SELECT printf('test%05d@factory.cn',x),'Fixture','China',NULL,NULL,NULL,'unknown',0,'Apify test' FROM n");
+ const parameters={domainSuffix:'.cn',excludeEmailPrefix:'test00001',status:'Unverified',source:'apify'};
+ const expected=(await (await allContacts(req(new URLSearchParams(parameters).toString()),db,admin)).json()).total;
+ let previous;
+ for(const format of ['txt','csv']){
+  const emails=[];let cursor='',complete=false,i=0;
+  do{
+   const batchSize=[1000,1250,2000][i++%3];
+   const r=await allContacts(req(new URLSearchParams({...parameters,format,batch:'1',records:'1',cursor,batchSize:String(batchSize)}).toString()),db,admin);
+   assert.equal(r.status,200);
+   const data=await r.json();
+   assert.equal(data.records.length,Number(r.headers.get('X-Export-Count')));
+   emails.push(...data.records.map(record=>format==='txt'?record.trim():record.match(/^"([^"]+)"/)[1]));
+   complete=r.headers.get('X-Export-Complete')==='1';
+   if(!complete)cursor=decodeURIComponent(r.headers.get('X-Export-Cursor'));
+  }while(!complete);
+  assert.equal(emails.length,expected);assert.equal(new Set(emails).size,expected);
+  if(previous)assert.deepEqual(emails,previous);previous=emails;
+ }
+ for(const batchSize of ['999','10001','1.5','invalid'])assert.equal((await allContacts(req('format=txt&batch=1&batchSize='+batchSize),db,admin)).status,400);
+ // Metadata filters must use the full contact winner, not the lightweight CTE.
+ const r=await allContacts(req('format=txt&batch=1&records=1&company=Fixture&batchSize=1000'),db,admin);
+ assert.equal(r.status,200);assert.ok((await r.json()).records.every(e=>e.includes('@factory.cn')));
+});
