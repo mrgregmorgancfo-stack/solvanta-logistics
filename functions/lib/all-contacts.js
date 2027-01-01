@@ -154,19 +154,24 @@ export function excludedDomains(params) {
   return [...domains].sort();
 }
 
-// The selected brands and exact domains form a single inclusion set. A contact
-// can match multiple selections but still appears only once in the directory.
-export function includedProviderDomains(params) {
+// Bulk selections are represented by compact tokens, not thousands of domains in a URL.
+// All matching terms use the same provider-name, alias and domain matching as the picker.
+const knownMailboxDomains=[...new Set(providerChoices.flatMap(p=>p.domains))].sort();
+const providerMatches=(p,term)=>[p.name,...p.aliases,...p.domains].some(x=>x.toLowerCase().includes(term));
+function includeProviderSelection(params,predicates,args) {
   const raw=params.get('includeProviders')||'';
-  if(!raw)return [];
+  if(!raw)return;
   if(raw.length>6000)throw new Error('Too many selected providers or domains');
   let selection;
   try{selection=JSON.parse(raw);}catch{throw new Error('Invalid provider selection');}
-  if(!Array.isArray(selection)||selection.length>100||selection.some(v=>typeof v!=='string')) throw new Error('Select up to 100 providers or domains');
-  const included=new Set();
+  if(!Array.isArray(selection)||selection.length>100||selection.some(v=>typeof v!=='string')) throw new Error('Select up to 100 individual or bulk provider options');
+  const included=new Set(),matches=new Set();
+  let allKnown=false,others=false;
   for(const choice of selection){
     const key=choice.trim().toLowerCase();
-    if(key.startsWith('brand:')){
+    if(key==='known:all')allKnown=true;
+    else if(key==='others')others=true;
+    else if(key.startsWith('brand:')){
       const id=key.slice(6);
       if(!Object.hasOwn(providerDomains,id))throw new Error('Invalid selected email provider');
       for(const domain of providerDomains[id])included.add(domain);
@@ -174,9 +179,30 @@ export function includedProviderDomains(params) {
       const domain=key.slice(7);
       if(!isDomain(domain))throw new Error('Invalid selected email domain');
       included.add(domain);
+    }else if(key.startsWith('match:')){
+      const term=key.slice(6).trim().replace(/^@/,'');
+      if(!term||term.length>253)throw new Error('Enter a provider or domain search before selecting all matches');
+      matches.add(term);
+      for(const p of providerChoices)if(providerMatches(p,term))for(const domain of p.domains)included.add(domain);
     }else throw new Error('Invalid provider selection');
   }
-  return [...included].sort();
+  // The two complementary sets together include the entire directory; other filters still apply.
+  if(allKnown&&others)return;
+  if(allKnown)for(const domain of knownMailboxDomains)included.add(domain);
+  const clauses=[];
+  if(included.size){
+    clauses.push('domain IN (SELECT value FROM json_each(?))');
+    args.push(JSON.stringify([...included].sort()));
+  }
+  if(matches.size){
+    clauses.push('EXISTS (SELECT 1 FROM json_each(?) AS terms WHERE instr(classified.domain,terms.value)>0)');
+    args.push(JSON.stringify([...matches].sort()));
+  }
+  if(others){
+    clauses.push('domain NOT IN (SELECT value FROM json_each(?))');
+    args.push(JSON.stringify(knownMailboxDomains));
+  }
+  if(clauses.length)predicates.push('('+clauses.join(' OR ')+')');
 }
 
 export function filters(params) {
@@ -195,11 +221,7 @@ export function filters(params) {
     predicates.push("(CASE WHEN instr(email,'@')>0 THEN substr(email,instr(email,'@')+1) ELSE '' END) NOT IN (SELECT value FROM json_each(?))");
     args.push(JSON.stringify(exclusions));
   }
-  const inclusions=includedProviderDomains(params);
-  if(inclusions.length){
-    predicates.push('domain IN (SELECT value FROM json_each(?))');
-    args.push(JSON.stringify(inclusions));
-  }
+  includeProviderSelection(params,predicates,args);
   providerFilter(params.get('provider')||'',predicates,args);
   const q=(params.get('q')||'').trim().slice(0,150);
   if(q) {

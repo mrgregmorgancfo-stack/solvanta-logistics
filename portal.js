@@ -26,6 +26,26 @@ let contactFilters={},knownProviders=[],providerCatalogue=null,cataloguePending=
 const selectedProviders=new Map();
 const providerSelection=()=>JSON.stringify([...selectedProviders.keys()].sort());
 const providerTerm=()=>selectedProviders.size?'':$('providerSearch').value.trim();
+const providerSearchTerm=()=>$('providerSearch').value.trim().toLowerCase().replace(/^@/,'');
+const matchesProvider=(p,term)=>[p.name,...p.aliases,...p.domains].some(x=>x.toLowerCase().includes(term));
+function addProviderSelection(key,name){
+ if(!selectedProviders.has(key)&&(selectedProviders.size>=100||JSON.stringify([...selectedProviders.keys(),key]).length>6000)){
+   alert('Select up to 100 individual or bulk options. Remove a selection to add another.');return false;
+ }
+ selectedProviders.set(key,name);return true;
+}
+function bulkCovered(choice){
+ const brand=choice.key.startsWith('brand:')?knownProviders.find(p=>'brand:'+p.aliases[0]===choice.key):null;
+ const domain=choice.key.startsWith('domain:')?choice.key.slice(7):'';
+ const domainBrand=domain?knownProviders.find(p=>p.domains.includes(domain)):null;
+ if(selectedProviders.has('known:all')&&(brand||domainBrand))return true;
+ if(selectedProviders.has('others')&&domain&&!domainBrand)return true;
+ for(const key of selectedProviders.keys())if(key.startsWith('match:')){
+   const term=key.slice(6);
+   if((brand&&matchesProvider(brand,term))||(domainBrand&&matchesProvider(domainBrand,term))||(domain&&domain.includes(term)))return true;
+ }
+ return false;
+}
 function syncProviderPending(){
  if(view!=='AllContacts')return;
  const pending=providerSelection()!==(contactFilters.includeProviders||'[]')||providerTerm()!==(contactFilters.provider||'');
@@ -33,6 +53,9 @@ function syncProviderPending(){
  for(const a of $('actions').querySelectorAll('a[data-contact-export]'))a.hidden=pending;
 }
 function showProviderSelections(){
+ $('selectOtherProviders').checked=selectedProviders.has('others');
+ $('selectAllKnownProviders').disabled=selectedProviders.has('known:all');
+ $('selectAllProviders').disabled=selectedProviders.has('known:all')&&selectedProviders.has('others');
  const wrap=$('providerSelected');
  wrap.replaceChildren();
  const count=document.createElement('span');
@@ -46,8 +69,9 @@ function showProviderSelections(){
  }
 }
 function providerSuggestions(){
- const term=$('providerSearch').value.trim().toLowerCase().replace(/^@/,'');
- const brands=knownProviders.filter(p=>!term||[p.name,...p.aliases,...p.domains].some(x=>x.toLowerCase().includes(term)));
+ const term=providerSearchTerm();
+ $('selectAllMatchingProviders').disabled=!term||selectedProviders.has('match:'+term);
+ const brands=knownProviders.filter(p=>!term||matchesProvider(p,term));
  const domainMatches=(providerCatalogue||[]).filter(p=>!term||p.domain.includes(term)).slice(0,term?60:20);
  const choices=brands.map(p=>({key:'brand:'+p.aliases[0],name:p.name,detail:p.domains.slice(0,3).join(', ')+(p.domains.length>3?' …':'')}));
  const exactDomain=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(term);
@@ -57,15 +81,13 @@ function providerSuggestions(){
  list.replaceChildren();
  for(const choice of choices){
    const label=document.createElement('label'),box=document.createElement('input'),name=document.createElement('span'),detail=document.createElement('small');
-   box.type='checkbox';box.value=choice.key;box.checked=selectedProviders.has(choice.key);
-   name.textContent=choice.name;detail.textContent=choice.detail;name.append(detail);
+   const covered=bulkCovered(choice);
+   box.type='checkbox';box.value=choice.key;box.checked=selectedProviders.has(choice.key)||covered;box.disabled=covered;
+   name.textContent=choice.name;detail.textContent=choice.detail+(covered?' · included by bulk selection':'');name.append(detail);
    box.setAttribute('aria-label',choice.name+(choice.key.startsWith('domain:')?' (exact domain)':''));
    box.onchange=()=>{
      if(box.checked){
-       if(selectedProviders.size>=100||JSON.stringify([...selectedProviders.keys(),choice.key]).length>6000){
-         box.checked=false;alert('Select up to 100 providers or domains. Remove a selection to add another.');return;
-       }
-       selectedProviders.set(choice.key,choice.name);
+       if(!addProviderSelection(choice.key,choice.name)){box.checked=false;return;}
      }else selectedProviders.delete(choice.key);
      showProviderSelections();syncProviderPending();
    };
@@ -86,6 +108,22 @@ function resetProviders(){
 $('providerSearch').addEventListener('input',()=>{providerSuggestions();syncProviderPending();});
 $('providerSearch').addEventListener('focus',()=>{providerSuggestions();loadProviderCatalogue();});
 $('clearIncludedProviders').onclick=resetProviders;
+$('selectAllProviders').onclick=()=>{
+ selectedProviders.clear();selectedProviders.set('known:all','All known providers');selectedProviders.set('others','Others (unrecognized domains)');
+ showProviderSelections();providerSuggestions();syncProviderPending();
+};
+$('selectAllKnownProviders').onclick=()=>{
+ if(addProviderSelection('known:all','All known providers')){showProviderSelections();providerSuggestions();syncProviderPending();}
+};
+$('selectAllMatchingProviders').onclick=()=>{
+ const term=providerSearchTerm();
+ if(term&&addProviderSelection('match:'+term,'All matching: '+term)){showProviderSelections();providerSuggestions();syncProviderPending();}
+};
+$('selectOtherProviders').onchange=e=>{
+ if(e.target.checked){if(!addProviderSelection('others','Others (unrecognized domains)'))e.target.checked=false;}
+ else selectedProviders.delete('others');
+ showProviderSelections();providerSuggestions();syncProviderPending();
+};
 
 function applyContactFilters(){
  const form=new FormData($('contactsFilters')),excludeProviders=form.getAll('excludeProvider').join(',');

@@ -207,3 +207,37 @@ test('multi-provider inclusion is a union, deduplicated across brands, aliases a
   }
   assert.equal((await allContacts(req(qs+'&format=csv'),db,{role:'supplier'})).status,403);
 });
+
+test('bulk known, matching search and Others form a complete, deduplicated union',async()=>{
+  const {sql,db}=fixture();
+  const add=sql.prepare("INSERT INTO preview_intake VALUES(?, 'Bulk provider','Japan',NULL,NULL,NULL,'verified_business_domain',?,'{}')");
+  for(const [email,restricted] of [
+    ['a@gmail.com',0],['b@googlemail.com',0],['c@163.com',1],['d@yahoo.co.jp',0],
+    ['e@outlook.com',0],['f@mail.com',0],['g@gmail.com.example',0],['legacy-no-at',1]
+  ])add.run(email,restricted);
+  for(let i=0;i<120;i++)add.run('sales@bulksearch-'+String(i).padStart(3,'0')+'.test',0);
+  const select=(choices,extra={})=>new URLSearchParams({includeProviders:JSON.stringify(choices),...extra});
+  const page=async(choices,extra)=>await(await allContacts(req(select(choices,extra)),db,admin)).json();
+  const txt=async(choices,extra)=>{const response=await allContacts(req(select(choices,{...extra,format:'txt'})),db,admin);assert.equal(response.status,200);return (await response.text()).trim().split('\n').filter(Boolean);};
+  const known=await txt(['known:all']);
+  const others=await txt(['others']);
+  const all=await txt(['known:all','others']);
+  assert.equal(known.length,6);assert.equal(others.length,157);assert.equal(all.length,163);
+  assert.equal(new Set([...known,...others]).size,163);
+  assert.ok(others.includes('legacy-no-at'));assert.ok(others.includes('g@gmail.com.example'));
+  assert.ok(!others.some(e=>known.includes(e)));
+  assert.deepEqual(all,await txt([]));
+  const matches=await txt(['match:bulksearch']);
+  assert.equal(matches.length,120);assert.equal(new Set(matches).size,120);
+  assert.equal((await page(['match:bulksearch'])).total,120);
+  const matchedGmail=await txt(['match:gmail','brand:gmail','domain:gmail.com']);
+  assert.equal(matchedGmail.length,3);assert.ok(matchedGmail.includes('g@gmail.com.example'));
+  const alias=await txt(['match:netease','domain:163.com','match:bulksearch']);
+  assert.equal(alias.length,121);assert.equal(new Set(alias).size,121);
+  assert.equal((await page(['known:all','others'],{excludeProviders:'gmail'})).total,161);
+  assert.equal((await page(['others'],{status:'Restricted'})).total,2);
+  const c=await allContacts(req(select(['match:bulksearch'],{format:'csv',sort:'provider-desc'})),db,admin);
+  assert.equal((await c.text()).trim().split('\r\n').length,121);
+  assert.equal((await page(['match:no-such-provider'])).total,0);
+  assert.equal((await allContacts(req(select(['match:'])),db,admin)).status,400);
+});

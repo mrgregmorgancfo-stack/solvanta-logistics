@@ -26,9 +26,15 @@
 <label>Search providers or domains<input id="providerSearch" type="search" maxlength="253" placeholder="e.g. NetEase, Naver, company.com" autocomplete="off" spellcheck="false" aria-describedby="provider-search-help"></label>
 <button type="button" id="clearIncludedProviders">Clear selection</button>
 </div>
+<div class="provider-bulk-actions">
+<button type="button" id="selectAllProviders">Select all (including Others)</button>
+<button type="button" id="selectAllKnownProviders">Select all known providers</button>
+<button type="button" id="selectAllMatchingProviders" disabled>Select all matching search</button>
+<label class="provider-others-choice"><input type="checkbox" id="selectOtherProviders"> Others (not in known providers)</label>
+</div>
 <div id="providerSelected" class="provider-selected" aria-live="polite"><span>No providers selected — all included.</span></div>
 <div id="providerOptions" class="provider-choice-list" role="group" aria-label="Available providers and domains"></div>
-<p id="provider-search-help">Tick one or more providers or domains, then apply filters. Overlapping selections are deduplicated. With nothing selected, you can also apply a single typed search.</p>
+<p id="provider-search-help">Choose individual providers, all known providers, every matching search result, or Others (business and other unrecognized domains). Combine selections, then apply filters. Remove a bulk selection to choose its covered providers individually.</p>
 <p id="providerPending" role="status" hidden>Apply filters to update the results and exports.</p>
 </fieldset>
 <fieldset class="provider-filter">
