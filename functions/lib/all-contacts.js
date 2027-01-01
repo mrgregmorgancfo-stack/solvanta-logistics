@@ -310,7 +310,7 @@ function emailKeywordConditions(params,embedded=false,emailExpr="email",domainEx
 
 // Narrow selective filters before grouping full contact metadata. All sources still
 // participate for each selected address, so restriction precedence is unchanged.
-export function scopedClassifiedSql(params){
+export function scopedClassifiedSql(params,range=null){
   const isApify=params.get('source')==='apify', verification=params.get('verificationCheck')||'';
   const selective=['risk','format_review','route','unknown'].includes(verification);
   const affixes=affixConditions(params,true).conditions,keywords=emailKeywordConditions(params,true).conditions;
@@ -326,7 +326,8 @@ export function scopedClassifiedSql(params){
       // A fast whole-address prefilter is necessary for every inclusion mode.
       // Exact per-part conditions still determine the final result.
       const pre=terms.map(term=>`instr(${normalized},${sqlLiteral(term)})>0`).join(' OR ');
-      return [pre?'('+pre+')':'',...emailKeywordConditions(params,true,normalized,domain).conditions].filter(Boolean).join(' AND ');
+      const limits=range?[range[0]===null?'':normalized+'>='+sqlLiteral(range[0]),range[1]===null?'':normalized+'<'+sqlLiteral(range[1])]:[];
+      return [...limits,pre?'('+pre+')':'',...emailKeywordConditions(params,true,normalized,domain).conditions].filter(Boolean).join(' AND ');
     };
     return classifiedSql
       .replace('FROM supplier_directory\n  UNION ALL','FROM supplier_directory WHERE '+predicate('email')+'\n  UNION ALL')
@@ -458,6 +459,32 @@ export async function exportBatch(db,filter,format,cursor,recordBatch=false,batc
   }});
 }
 
+// Disjoint normalized-address ranges bound each query independently. Every
+// source uses the same boundaries, so cross-source deduplication is unchanged.
+const searchBoundaries=[null,'b','c','d','g','k','o','s','u',null];
+const searchRanges=searchBoundaries.slice(0,-1).map((v,i)=>[v,searchBoundaries[i+1]]);
+const boundedKeyword=p=>(p.get('emailKeyword')||'').trim()&&p.get('source')!=='apify';
+async function rangeMap(items,fn){
+ const out=[];
+ for(let i=0;i<items.length;i+=3)out.push(...await Promise.all(items.slice(i,i+3).map(fn)));
+ return out;
+}
+async function boundedContactPage(db,p,filter,sort,page,stages,user){
+ const ranges=sort==='email-desc'?[...searchRanges].reverse():searchRanges;
+ const totals=await rangeMap(ranges,async range=>{
+  const sql=scopedClassifiedSql(p,range);
+  const count=await db.prepare(sql+' SELECT count(*) AS total FROM classified'+filter.where).bind(...filter.args).first();
+  return {sql,total:Number(count.total)};
+ });
+ const total=totals.reduce((n,x)=>n+x.total,0);
+ let skip=(page-1)*size,rows=[];
+ for(const part of totals){
+  if(skip>=part.total){skip-=part.total;continue;}
+  const {results}=await db.prepare(part.sql+' SELECT '+fields.join(',')+' FROM classified'+filter.where+' ORDER BY '+orderBy[sort]+' LIMIT ? OFFSET ?').bind(...filter.args,size-rows.length,skip).all();
+  rows.push(...results);skip=0;if(rows.length>=size)break;
+ }
+ return reply({rows:await annotateDns(db,rows),total,stages,user:user.email,providers:providerChoices});
+}
 export async function allContacts(request,db,user,stages={}) {
   if(user?.role!=='admin') return reply({error:'Administrator required'},403);
   if(request.method!=='GET') return reply({error:'Unsupported method'},405);
@@ -470,7 +497,13 @@ export async function allContacts(request,db,user,stages={}) {
     facetParams.delete('includeProviders');facetParams.delete('provider');
     let facet;
     try{facet=filters(facetParams);}catch(e){return reply({error:e.message},400);}
-    const {results}=await db.prepare(scopedClassifiedSql(facetParams)+' SELECT domain,count(*) AS contacts FROM classified'+facet.where+' GROUP BY domain ORDER BY contacts DESC, domain').bind(...facet.args).all();
+    let results;
+    if(boundedKeyword(facetParams)){
+      const groups=await rangeMap(searchRanges,async range=>(await db.prepare(scopedClassifiedSql(facetParams,range)+' SELECT domain,count(*) AS contacts FROM classified'+facet.where+' GROUP BY domain').bind(...facet.args).all()).results);
+      const sums=new Map();
+      for(const rows of groups)for(const row of rows)sums.set(row.domain,(sums.get(row.domain)||0)+Number(row.contacts));
+      results=[...sums].map(([domain,contacts])=>({domain,contacts})).sort((a,b)=>b.contacts-a.contacts||a.domain.localeCompare(b.domain));
+    }else results=(await db.prepare(scopedClassifiedSql(facetParams)+' SELECT domain,count(*) AS contacts FROM classified'+facet.where+' GROUP BY domain ORDER BY contacts DESC, domain').bind(...facet.args).all()).results;
     const domains=results.map(r=>({domain:r.domain,contacts:r.contacts,selectable:isDomain(r.domain)}));
     const counts=new Map(domains.map(d=>[d.domain,d.contacts]));
     const known=knownMailboxDomains.reduce((n,d)=>n+(counts.get(d)||0),0);
@@ -506,6 +539,7 @@ export async function allContacts(request,db,user,stages={}) {
     if(p.has('expectedTotal')&&Number(p.get('expectedTotal'))!==results.length)return reply({error:'Directory count changed. Apply filters and retry.'},409);
     return exportResponse(shuffleInPlace(results),format);
   }
+  if(boundedKeyword(p)&&['email-asc','email-desc'].includes(sort))return boundedContactPage(db,p,filter,sort,page,stages,user);
   // The default directory contains millions of rows. Compute the exact total
   // from the lightweight status summary, and only resolve metadata for a
   // bounded prefix of the indexed intake plus the other source rows.
