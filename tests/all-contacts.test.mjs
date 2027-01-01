@@ -168,3 +168,42 @@ test('provider catalog, NetEase aliases, exact domains, sort and exports',async(
   assert.ok(lines.slice(1).every(row=>row.includes('NetEase (163 / 126 Mail)')));
   assert.equal((await allContacts(req('sort=invalid'),db,admin)).status,400);
 });
+
+test('multi-provider inclusion is a union, deduplicated across brands, aliases and exact domains',async()=>{
+  const {sql,db}=fixture();
+  const add=sql.prepare("INSERT INTO preview_intake VALUES(?, 'Provider sample','China',NULL,NULL,NULL,'verified_business_domain',?,'{}')");
+  for(const [email,restricted] of [
+    ['a@163.com',1],['b@126.com',0],['c@googlemail.com',0],['d@GMAIL.COM',0],
+    ['e@yahoo.co.jp',1],['f@other.test',0],['gmail.com@company.test',0],['g@163.com.example',0]
+  ]) add.run(email,restricted);
+  // Additional addresses cross a page boundary so exports must not be limited to page 1.
+  for(let i=0;i<30;i++)add.run('multi'+String(i).padStart(2,'0')+'@gmail.com',0);
+  const qs=new URLSearchParams({includeProviders:JSON.stringify(['brand:netease','brand:gmail','domain:163.com','brand:NETEASE','domain:gmail.com']),sort:'provider-asc'});
+  const first=await (await allContacts(req(qs.toString()),db,admin)).json();
+  const second=await (await allContacts(req(qs+'&page=2'),db,admin)).json();
+  const displayed=[...first.rows,...second.rows];
+  assert.equal(first.total,34);assert.equal(first.rows.length,25);assert.equal(second.rows.length,9);
+  assert.equal(new Set(displayed.map(r=>r.email)).size,34);
+  assert.ok(displayed.every(r=>['NetEase (163 / 126 Mail)','Gmail'].includes(r.provider)));
+  const txt=await allContacts(req(qs+'&format=txt&page=2'),db,admin);
+  const emails=(await txt.text()).trim().split('\n');
+  assert.deepEqual(emails,displayed.map(r=>r.email));
+  assert.ok(!emails.includes('e@yahoo.co.jp'));
+  assert.ok(!emails.includes('gmail.com@company.test'));
+  assert.ok(!emails.includes('g@163.com.example'));
+  const csv=await allContacts(req(qs+'&format=csv'),db,admin);
+  assert.equal((await csv.text()).trim().split('\r\n').length,35);
+  const excluded=await (await allContacts(req(qs+'&excludeProviders=gmail'),db,admin)).json();
+  assert.equal(excluded.total,2);assert.ok(excluded.rows.every(r=>r.provider.startsWith('NetEase')));
+  const restricted=await (await allContacts(req(qs+'&status=Restricted'),db,admin)).json();
+  assert.equal(restricted.total,1);assert.equal(restricted.rows[0].status,'Restricted');
+  const noMatch=new URLSearchParams({includeProviders:JSON.stringify(['domain:nonexistent.test'])});
+  assert.equal((await (await allContacts(req(noMatch),db,admin)).json()).total,0);
+  const empty=new URLSearchParams({includeProviders:'[]'});
+  assert.equal((await (await allContacts(req(empty),db,admin)).json()).total,73);
+  for(const invalid of ['not-json','{}','[1]','["brand:unknown"]','["domain:not a domain"]','["gmail"]']){
+    const bad=new URLSearchParams({includeProviders:invalid});
+    assert.equal((await allContacts(req(bad),db,admin)).status,400);
+  }
+  assert.equal((await allContacts(req(qs+'&format=csv'),db,{role:'supplier'})).status,403);
+});

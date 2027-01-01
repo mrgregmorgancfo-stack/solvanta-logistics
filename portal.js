@@ -23,28 +23,75 @@ const icon=k=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" strok
 $('nav').innerHTML=Object.entries(groups).map(([g,keys])=>'<strong>'+g+'</strong>'+keys.map(k=>`<a href="#${k}">${icon(k)}${names[k]}</a>`).join('')).join('');
 let view,page,rows,stages,serial=0;
 let contactFilters={},knownProviders=[],providerCatalogue=null,cataloguePending=false;
+const selectedProviders=new Map();
+const providerSelection=()=>JSON.stringify([...selectedProviders.keys()].sort());
+const providerTerm=()=>selectedProviders.size?'':$('providerSearch').value.trim();
+function syncProviderPending(){
+ if(view!=='AllContacts')return;
+ const pending=providerSelection()!==(contactFilters.includeProviders||'[]')||providerTerm()!==(contactFilters.provider||'');
+ $('providerPending').hidden=!pending;
+ for(const a of $('actions').querySelectorAll('a[data-contact-export]'))a.hidden=pending;
+}
+function showProviderSelections(){
+ const wrap=$('providerSelected');
+ wrap.replaceChildren();
+ const count=document.createElement('span');
+ count.className='selection-count';
+ count.textContent=selectedProviders.size?selectedProviders.size+' selected':'No providers selected — all included.';
+ wrap.append(count);
+ for(const [key,name] of selectedProviders){
+   const b=document.createElement('button');b.type='button';b.textContent=name+' ×';b.setAttribute('aria-label','Remove '+name);
+   b.onclick=()=>{selectedProviders.delete(key);showProviderSelections();providerSuggestions();syncProviderPending();};
+   wrap.append(b);
+ }
+}
 function providerSuggestions(){
- const input=$('providerSearch'),term=input.value.trim().toLowerCase().replace(/^@/,'');
- const names=knownProviders.filter(p=>!term||[p.name,...p.aliases,...p.domains].some(x=>x.toLowerCase().includes(term)));
- const domains=(providerCatalogue||[]).filter(p=>!term||p.domain.includes(term)).slice(0,60);
- const list=$('providerSuggestions');
- list.replaceChildren(...names.map(p=>{const o=document.createElement('option');o.value=p.name;o.label=p.domains.slice(0,3).join(', ');return o;}),
-   ...domains.map(p=>{const o=document.createElement('option');o.value=p.domain;o.label=p.contacts.toLocaleString()+' contacts';return o;}));
+ const term=$('providerSearch').value.trim().toLowerCase().replace(/^@/,'');
+ const brands=knownProviders.filter(p=>!term||[p.name,...p.aliases,...p.domains].some(x=>x.toLowerCase().includes(term)));
+ const domainMatches=(providerCatalogue||[]).filter(p=>!term||p.domain.includes(term)).slice(0,term?60:20);
+ const choices=brands.map(p=>({key:'brand:'+p.aliases[0],name:p.name,detail:p.domains.slice(0,3).join(', ')+(p.domains.length>3?' …':'')}));
+ const exactDomain=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(term);
+ if(term&&exactDomain&&!domainMatches.some(p=>p.domain===term))choices.push({key:'domain:'+term,name:term,detail:'Exact domain'});
+ for(const p of domainMatches)choices.push({key:'domain:'+p.domain,name:p.domain,detail:p.contacts.toLocaleString()+' contacts · exact domain'});
+ const list=$('providerOptions');
+ list.replaceChildren();
+ for(const choice of choices){
+   const label=document.createElement('label'),box=document.createElement('input'),name=document.createElement('span'),detail=document.createElement('small');
+   box.type='checkbox';box.value=choice.key;box.checked=selectedProviders.has(choice.key);
+   name.textContent=choice.name;detail.textContent=choice.detail;name.append(detail);
+   box.setAttribute('aria-label',choice.name+(choice.key.startsWith('domain:')?' (exact domain)':''));
+   box.onchange=()=>{
+     if(box.checked){
+       if(selectedProviders.size>=100||JSON.stringify([...selectedProviders.keys(),choice.key]).length>6000){
+         box.checked=false;alert('Select up to 100 providers or domains. Remove a selection to add another.');return;
+       }
+       selectedProviders.set(choice.key,choice.name);
+     }else selectedProviders.delete(choice.key);
+     showProviderSelections();syncProviderPending();
+   };
+   label.append(box,name);list.append(label);
+ }
+ if(!choices.length){const note=document.createElement('span');note.className='selection-info';note.textContent=cataloguePending?'Loading email domains…':'No matching options. Try a provider name or an exact email domain.';list.append(note);}
 }
 async function loadProviderCatalogue(){
  if(providerCatalogue||cataloguePending)return;
  cataloguePending=true;
- try{const data=await api({view:'AllContacts',format:'providers'});knownProviders=data.providers;providerCatalogue=data.domains;providerSuggestions();}
- catch{/* Known provider names and manual domain searching remain available. */}
- finally{cataloguePending=false;}
+ try{const data=await api({view:'AllContacts',format:'providers'});knownProviders=data.providers;providerCatalogue=data.domains;}
+ catch{/* Named providers and exact manual domains remain available. */}
+ finally{cataloguePending=false;providerSuggestions();}
 }
-$('providerSearch').addEventListener('input',providerSuggestions);
+function resetProviders(){
+ selectedProviders.clear();$('providerSearch').value='';showProviderSelections();providerSuggestions();syncProviderPending();
+}
+$('providerSearch').addEventListener('input',()=>{providerSuggestions();syncProviderPending();});
 $('providerSearch').addEventListener('focus',()=>{providerSuggestions();loadProviderCatalogue();});
+$('clearIncludedProviders').onclick=resetProviders;
 
 function applyContactFilters(){
  const form=new FormData($('contactsFilters')),excludeProviders=form.getAll('excludeProvider').join(',');
  form.delete('excludeProvider');
- contactFilters={q:$('query').value,...Object.fromEntries(form),excludeProviders};page=1;load();
+ contactFilters={q:$('query').value,...Object.fromEntries(form),excludeProviders,includeProviders:providerSelection(),provider:providerTerm()};
+ $('providerPending').hidden=true;page=1;load();
 }
 async function api(params,body){
  const r=await fetch('/api/procurement?'+new URLSearchParams(params),{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
@@ -95,9 +142,10 @@ async function load(){
  if(['Dashboard','Quotation','Catalogue'].includes(view))$('actions').innerHTML+='<button id="inbox">Supplier submissions</button>';
  if(view==='Verified')$('actions').innerHTML+='<button id="access">Supplier access</button>';
  if(view==='AllContacts'){
-   knownProviders=data.providers||knownProviders;providerSuggestions();
+   knownProviders=data.providers||knownProviders;providerSuggestions();showProviderSelections();
    const link=format=>'/api/procurement?'+new URLSearchParams({view,...contactFilters,format});
-   $('actions').innerHTML='<a class="btn" href="'+esc(link('csv'))+'">Export CSV</a><a class="btn" href="'+esc(link('txt'))+'">Export TXT</a>';
+   $('actions').innerHTML='<a class="btn" data-contact-export href="'+esc(link('csv'))+'">Export CSV</a><a class="btn" data-contact-export href="'+esc(link('txt'))+'">Export TXT</a>';
+   syncProviderPending();
  }
  if(view==='Reports'&&rows.length)$('actions').innerHTML='<button id="download">Export CSV</button>';
  const keys=columns[view],editable=!!rows[0]?.details;
@@ -154,12 +202,12 @@ document.addEventListener('click',e=>{
 });
 $('search').onsubmit=e=>{e.preventDefault();if(view==='AllContacts')applyContactFilters();else{page=1;load();}};
 $('contactsFilters').onsubmit=e=>{e.preventDefault();applyContactFilters();};
-$('resetContactFilters').onclick=()=>{$('contactsFilters').reset();$('query').value='';applyContactFilters();};
+$('resetContactFilters').onclick=()=>{$('contactsFilters').reset();$('query').value='';resetProviders();applyContactFilters();};
 $('exit').onclick=async()=>{try{const r=await fetch('/api/auth/logout',{method:'POST'});if(!r.ok)throw Error();location.replace('/admin');}catch{alert('Sign out failed. Please retry.');}};
 function route(){
  $('editor').close();view=location.hash.slice(1);if(!Object.hasOwn(names,view))view='Dashboard';
  document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+view));
- page=1;$('query').value='';contactFilters={};$('contactsFilters').reset();$('contactsFilters').hidden=view!=='AllContacts';
+ page=1;$('query').value='';contactFilters={};$('contactsFilters').reset();resetProviders();$('contactsFilters').hidden=view!=='AllContacts';
  $('query').placeholder=view==='AllContacts'?'Search all contacts':'Search records';
  $('query').setAttribute('aria-label',$('query').placeholder);
  load();
