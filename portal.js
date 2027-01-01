@@ -1,8 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const names={Dashboard:'Dashboard',Suppliers:'Supplier directory',Verified:'Verified contacts',Unverified:'Unverified contacts',Restricted:'Restricted contacts',RFQ:'RFQs',Quotation:'Quotations',Catalogue:'Product catalogues',Order:'Purchase orders',Communication:'Communications',History:'WhatsApp activity',Reports:'Reports',Staff:'Staff roles',Audit:'Audit log'};
-const groups={Workspace:['Dashboard','Suppliers','Verified','Unverified','Restricted'],Procurement:['RFQ','Quotation','Catalogue','Order','Communication','History'],Administration:['Reports','Staff','Audit']};
+const names={Dashboard:'Dashboard',Suppliers:'Supplier directory',Verified:'Verified contacts',Unverified:'Unverified contacts',Restricted:'Restricted contacts',RFQ:'RFQs',Quotation:'Quotations',Catalogue:'Product catalogues',Order:'Purchase orders',Communication:'Communications',History:'WhatsApp activity',Reports:'Reports',Staff:'Staff roles',Audit:'Audit log',AllContacts:'All Contacts'};
+const groups={Workspace:['Dashboard','Suppliers','AllContacts','Verified','Unverified','Restricted'],Procurement:['RFQ','Quotation','Catalogue','Order','Communication','History'],Administration:['Reports','Staff','Audit']};
 const paths=[
 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
 'M4 21V3h11v18M15 9h5v12M2 21h20M8 7h3M8 11h3M8 15h3',
@@ -17,10 +17,13 @@ const paths=[
 'M3 12a9 9 0 1 1 4 7l-4 2 1-5zM12 7v5l3 2',
 'M4 3v18h17M9 16v-5M14 16V5M19 16V9',
 'M12 3l8 3v6q0 6-8 10-8-4-8-10V6zM8 12l3 3 5-6',
-'M4 6v5h5M4 11a9 9 0 1 1 2 7M12 7v6l4 2'];
+'M4 6v5h5M4 11a9 9 0 1 1 2 7M12 7v6l4 2',
+'M5 3h14v18H5zM2 7h3M2 12h3M2 17h3M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 17v-1q0-3 4-3t4 3v1'];
 const icon=k=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[Object.keys(names).indexOf(k)]}"/></svg>`;
 $('nav').innerHTML=Object.entries(groups).map(([g,keys])=>'<strong>'+g+'</strong>'+keys.map(k=>`<a href="#${k}">${icon(k)}${names[k]}</a>`).join('')).join('');
 let view,page,rows,stages,serial=0;
+let contactFilters={};
+function applyContactFilters(){contactFilters={q:$('query').value,...Object.fromEntries(new FormData($('contactsFilters')))};page=1;load();}
 async function api(params,body){
  const r=await fetch('/api/procurement?'+new URLSearchParams(params),{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
  if(r.status===401||r.status===403){$('editor').close();$('identity').textContent='';throw Error('Sign in as an administrator on the Solvanta preview deployment.');}
@@ -30,6 +33,7 @@ async function api(params,body){
 }
 const headings={company_name:'Supplier',contact_name:'Name',phone_e164:'Phone',product_category:'Category',procurement_status:'Status',general_email:'Company email',recorded:'Updated (UTC)',kind:'Type',state:'Status',title:'Subject',revision:'Version',created_at:'Time (UTC)',date:'Due / valid until'};
 const columns={
+ AllContacts:['email','company_name','contact_name','job_title','country','product_category','phone_e164','status','evidence'],
  Suppliers:['company_name','id','country','product_category','procurement_status','general_email'],
  Staff:['email','role','active'],Reports:['kind','state','records','suppliers'],
  Verified:['contact_name','company_name','job_title','email','phone_e164','evidence'],Restricted:['company_name','contact_name','job_title','email','phone_e164','evidence'],
@@ -45,7 +49,8 @@ columns.Unverified=columns.Verified;
 function cell(r,k){
  if(k==='active')return r.active?'Active':'Inactive';
  if(k==='link'&&/^https:\/\//i.test(r.link))return `<a target="_blank" rel="noopener noreferrer" href="${esc(r.link)}">Open ↗</a>`;
- const value=esc(r[k]??'—');
+ const value=esc((view==='AllContacts'?(r[k]||'—'):(r[k]??'—')));
+ if(k==='status'&&['Verified','Unverified','Restricted'].includes(r[k]))return '<span class="contact-status '+r[k].toLowerCase()+'">'+value+'</span>';
  return ['state','procurement_status','role'].includes(k)?'<span class="tag">'+value+'</span>':value;
 }
 async function load(){
@@ -55,7 +60,8 @@ async function load(){
  $('heading').textContent=({Dashboard:'Recent procurement activity',Reports:'Pipeline by status',Audit:'Record revisions',Communication:'Drafts and internal notes',History:'Verified contacts · message metadata'})[view]||names[view];
  $('content').textContent='Loading…';
  try{
- const data=await api({view,page,q:$('query').value});
+ const params=view==='AllContacts'?{view,page,...contactFilters}:{view,page,q:$('query').value};
+ const data=await api(params);
  if(ticket!==serial)return;
  stages=data.stages;
  rows=data.rows.map(r=>({...r,...JSON.parse(r.details||'{}')}));
@@ -66,10 +72,14 @@ async function load(){
  if(['Suppliers','Staff','Verified','Unverified','Restricted'].includes(view))$('actions').innerHTML=`<a class="btn" href="/admin#${view==='Staff'?'staff':'suppliers'}Tab">Manage in admin ↗</a>`;
  if(['Dashboard','Quotation','Catalogue'].includes(view))$('actions').innerHTML+='<button id="inbox">Supplier submissions</button>';
  if(view==='Verified')$('actions').innerHTML+='<button id="access">Supplier access</button>';
+ if(view==='AllContacts'){
+   const link=format=>'/api/procurement?'+new URLSearchParams({view,...contactFilters,format});
+   $('actions').innerHTML='<a class="btn" href="'+esc(link('csv'))+'">Export CSV</a><a class="btn" href="'+esc(link('txt'))+'">Export TXT</a>';
+ }
  if(view==='Reports'&&rows.length)$('actions').innerHTML='<button id="download">Export CSV</button>';
  const keys=columns[view],editable=!!rows[0]?.details;
  $('content').innerHTML=rows.length?`<table><thead><tr>${keys.map(k=>'<th>'+(headings[k]||k.replaceAll('_',' ')).replace(/^./,s=>s.toUpperCase())+'</th>').join('')}${editable?'<th>Details</th>':''}</tr></thead><tbody>${rows.map((r,i)=>'<tr>'+keys.map(k=>'<td>'+cell(r,k)+'</td>').join('')+(editable?'<td><button data-row="'+i+'">'+(view==='Audit'?'View':'Open')+'</button></td>':'')+'</tr>').join('')}</tbody></table>`:`<div class="empty">${view==='Dashboard'&&!$('query').value?'No activity yet. Create an RFQ or log a quotation to get started.':'No matching records.'}</div>`;
- $('pager').innerHTML=`${data.total} records · Page ${page} ${page>1?'<button id="prev">Previous</button>':''}${data.total>page*25?'<button id="next">Next</button>':''}`;
+ $('pager').innerHTML=`${view==='AllContacts'?data.total.toLocaleString()+' unique emails':data.total+' records'} · Page ${page} ${page>1?'<button id="prev">Previous</button>':''}${data.total>page*25?'<button id="next">Next</button>':''}`;
  }catch(e){if(ticket===serial)$('content').innerHTML='<div class="empty">'+esc(e.message)+' <a href="/admin">Logistics admin →</a></div>';}
 }
 const fields={
@@ -119,12 +129,17 @@ document.addEventListener('click',e=>{
  a.download='solvanta-pipeline.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
  }
 });
-$('search').onsubmit=e=>{e.preventDefault();page=1;load();};
+$('search').onsubmit=e=>{e.preventDefault();if(view==='AllContacts')applyContactFilters();else{page=1;load();}};
+$('contactsFilters').onsubmit=e=>{e.preventDefault();applyContactFilters();};
+$('resetContactFilters').onclick=()=>{$('contactsFilters').reset();$('query').value='';applyContactFilters();};
 $('exit').onclick=async()=>{try{const r=await fetch('/api/auth/logout',{method:'POST'});if(!r.ok)throw Error();location.replace('/admin');}catch{alert('Sign out failed. Please retry.');}};
 function route(){
  $('editor').close();view=location.hash.slice(1);if(!Object.hasOwn(names,view))view='Dashboard';
  document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+view));
- page=1;$('query').value='';load();
+ page=1;$('query').value='';contactFilters={};$('contactsFilters').reset();$('contactsFilters').hidden=view!=='AllContacts';
+ $('query').placeholder=view==='AllContacts'?'Search all contacts':'Search records';
+ $('query').setAttribute('aria-label',$('query').placeholder);
+ load();
 }
 window.onhashchange=route;
 window.onpageshow=e=>{if(e.persisted)location.reload();};

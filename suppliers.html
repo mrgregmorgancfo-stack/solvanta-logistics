@@ -11,6 +11,16 @@
 <section><div class="line"><h1 id="title">Dashboard</h1><div id="actions"></div></div>
 <div id="stats"></div><div id="shortcuts"></div>
 <article><div class="line"><h2 id="heading">Workspace</h2><form id="search"><input type="search" id="query" aria-label="Search records" placeholder="Search records"><button>Search</button></form></div>
+<form id="contactsFilters" hidden aria-label="Contact filters">
+<div class="contact-filter-grid">
+<label>Status<select name="status"><option value="">All statuses</option><option>Verified</option><option>Unverified</option><option>Restricted</option></select></label>
+<label>Country<input name="country" maxlength="150" placeholder="Any country"></label>
+<label>Product category<input name="category" maxlength="150" placeholder="Any category"></label>
+<label>Company<input name="company" maxlength="150" placeholder="Any company"></label>
+<label>Job title<input name="title" maxlength="150" placeholder="Any job title"></label>
+</div>
+<div class="contact-filter-bottom"><button class="primary" type="submit">Apply filters</button><button type="button" id="resetContactFilters">Clear filters</button><p>Exports include all matching emails. Restricted contacts remain restricted; TXT contains addresses only.</p></div>
+</form>
 <div id="content" aria-live="polite">Checking administrator session…</div>
 <footer id="pager"></footer></article>
 </section></main><dialog id="editor" aria-labelledby="dialogTitle"></dialog></body></html>

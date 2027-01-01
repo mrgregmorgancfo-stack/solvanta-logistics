@@ -1,0 +1,87 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {allContacts, csvCell, directorySql} from '../functions/lib/all-contacts.js';
+import {procurement} from '../functions/lib/procurement.js';
+
+function fixture(){
+  const sql=new DatabaseSync(':memory:');
+  sql.exec(`
+    CREATE TABLE suppliers(id TEXT PRIMARY KEY, company_name TEXT, country TEXT, product_category TEXT, general_email TEXT);
+    CREATE TABLE supplier_directory(contact_id TEXT PRIMARY KEY, email TEXT, company_name TEXT, contact_name TEXT, job_title TEXT,
+      country TEXT, product_category TEXT, phone_e164 TEXT, verification_status TEXT, do_not_contact INTEGER);
+    CREATE TABLE preview_intake(email TEXT PRIMARY KEY COLLATE NOCASE, company TEXT,country TEXT,contact_name TEXT,job_title TEXT,phone TEXT,evidence TEXT,restricted INTEGER,source TEXT);
+    INSERT INTO suppliers VALUES ('s1','One','Japan','Motors','sales@example.test'),('s2','General only','China','Parts','general@example.test');
+    INSERT INTO supplier_directory VALUES
+      ('c1',' Sales@Example.TEST ','One','Salesperson','Sales manager','Japan','Motors',NULL,'verified',0),
+      ('c2','restricted@example.test','Two',NULL,NULL,'China','Parts',NULL,'verified',0),
+      ('c3','UNVERIFIED@example.test','Three',NULL,NULL,'Vietnam','Parts',NULL,'unverified',0),
+      ('c4',NULL,'Missing',NULL,NULL,NULL,NULL,NULL,'verified',0);
+    INSERT INTO preview_intake VALUES
+      ('sales@example.test','One intake','Japan',NULL,NULL,NULL,'verified_business_domain',0,'legacy text'),
+      ('RESTRICTED@example.test','Two intake','China','Named','CEO',NULL,'free_provider',1,'{"product_match":"Car parts"}'),
+      ('unverified@example.test','Three intake','Vietnam',NULL,NULL,NULL,'unknown',0,'{}'),
+      (' SEPARATE@example.test ','Another','Taiwan',NULL,'Sales rep',NULL,'verified_business_domain',0,'{"product_match":"Bumpers"}');
+  `);
+  const add=sql.prepare("INSERT INTO preview_intake VALUES(?, 'Bulk', 'Japan', NULL, 'Manager', NULL, 'verified_business_domain', 0, '{}')");
+  for(let i=0;i<30;i++) add.run('bulk'+String(i).padStart(2,'0')+'@example.test');
+  return {sql,db:{prepare(text){return {bind(...args){return {all:async()=>({results:sql.prepare(text).all(...args)}),first:async()=>sql.prepare(text).get(...args)}}}}}};
+}
+const admin={email:'admin@example.test',role:'admin'};
+const req=(qs='',method='GET')=>new Request('https://feature-supplier-management.solvanta-logistics.pages.dev/api/procurement?view=AllContacts&'+qs,{method});
+test('directory is unique across sources, case and whitespace; restricted wins',()=>{
+  const {sql}=fixture();
+  const all=sql.prepare(directorySql+' SELECT * FROM directory ORDER BY email').all();
+  assert.equal(all.length,35);
+  assert.equal(new Set(all.map(r=>r.email)).size,35);
+  assert.equal(all.find(r=>r.email==='restricted@example.test').status,'Restricted');
+  assert.equal(all.find(r=>r.email==='restricted@example.test').product_category,'Car parts');
+  assert.equal(all.find(r=>r.email==='sales@example.test').company_name,'One');
+  assert.equal(all.find(r=>r.email==='general@example.test').status,'Unverified');
+  assert.equal(all.find(r=>r.email==='separate@example.test').product_category,'Bumpers');
+});
+test('page totals, search and combined filters, out of range',async()=>{
+  const {db}=fixture();
+  const a=await (await procurement(req(),db,admin)).json();
+  const b=await (await allContacts(req('page=2'),db,admin)).json();
+  assert.equal(a.total,35);assert.equal(a.rows.length,25);assert.equal(b.rows.length,10);
+  assert.equal(new Set([...a.rows,...b.rows].map(x=>x.email)).size,35);
+  const filtered=await (await allContacts(req('status=Restricted&country=china&category=car&company=two&title=ceo&q=Named'),db,admin)).json();
+  assert.equal(filtered.total,1);
+  assert.equal((await (await allContacts(req('page=99'),db,admin)).json()).total,35);
+  assert.equal((await (await allContacts(req('q=%25'),db,admin)).json()).total,0);
+  assert.equal((await allContacts(req('status=invalid'),db,admin)).status,400);
+});
+test('exports use same filter and include every match, including beyond page one',async()=>{
+  const {db}=fixture();
+  const csv=await allContacts(req('format=csv&country=Japan&page=2'),db,admin);
+  assert.equal(csv.status,200);assert.match(csv.headers.get('content-disposition'),/\.csv"/);
+  assert.equal(csv.headers.get('cache-control'),'private, no-store');
+  const lines=(await csv.text()).trim().split('\r\n');
+  assert.equal(lines.length,32);assert.match(lines[0],/"Status"/);
+  const txt=await allContacts(req('format=txt'),db,admin);
+  const emails=(await txt.text()).trim().split('\n');
+  assert.equal(emails.length,35);assert.equal(new Set(emails).size,35);
+  assert.ok(emails.includes('restricted@example.test'));
+  const subset=await allContacts(req('format=txt&status=Restricted'),db,admin);
+  assert.equal(await subset.text(),'restricted@example.test\n');
+  const empty=await allContacts(req('format=txt&q=nomatch'),db,admin);
+  assert.equal(await empty.text(),'');
+  const emptyCsv=await allContacts(req('format=csv&q=nomatch'),db,admin);
+  assert.equal((await emptyCsv.text()).trim().split('\r\n').length,1);
+  assert.equal((await allContacts(req('format=other'),db,admin)).status,400);
+});
+test('no directory/export data for non-admin; read-only API',async()=>{
+  const {db}=fixture();
+  assert.equal((await allContacts(req('format=csv'),db,{role:'supplier'})).status,403);
+  assert.equal((await allContacts(req('format=txt'),db,null)).status,403);
+  assert.equal((await allContacts(req('', 'POST'),db,admin)).status,405);
+});
+test('CSV protects formulas and escapes quotes; malformed TXT fails safely',async()=>{
+  assert.equal(csvCell('=1+1'),'"\'=1+1"');
+  assert.equal(csvCell('  @SUM(1)'),'"\'  @SUM(1)"');
+  assert.equal(csvCell('ACME, "Inc"'),'"ACME, ""Inc"""');
+  const {sql,db}=fixture();
+  sql.prepare("INSERT INTO preview_intake VALUES(?,NULL,NULL,NULL,NULL,NULL,'unknown',1,'{}')").run('bad\naddress@example.test');
+  assert.equal((await allContacts(req('format=txt'),db,admin)).status,422);
+});

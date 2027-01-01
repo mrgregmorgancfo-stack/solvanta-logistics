@@ -1,3 +1,4 @@
+import { allContacts } from './all-contacts.js';
 const stages = {
   RFQ:['Draft','Open','Shared RFQ','Closed'],
   Quotation:['Received','Reviewing','Archived'],
@@ -52,6 +53,7 @@ export async function procurement(request,db,user){
     if(request.method!=='GET') return fail('Unsupported method',405);
     const view=p.get('view')||'Dashboard',page=Number(p.get('page')||1);
     if(!Number.isSafeInteger(page)||page<1||page>1000000) return fail('Invalid page');
+    if(view==='AllContacts') return await allContacts(request,db,user,stages);
     const q='%'+(p.get('q')||'').slice(0,150)+'%';
     const kind=Object.hasOwn(stages,view);
     const sources={
