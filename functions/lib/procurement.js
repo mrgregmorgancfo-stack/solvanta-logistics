@@ -95,7 +95,23 @@ export async function procurement(request,db,user,contactDb=db){
     return reply(result);
   } catch(error) {
     const msg=String(error?.message||'');
-    const reason=/timeout|timed out|deadline/i.test(msg)?'timeout':/overload|limit|too many|resource/i.test(msg)?'resource-limit':/D1|SQL|database/i.test(msg)?'database-query':'unexpected';
+    // Stable, allowlisted categories only; no SQL, contact values, or raw errors.
+    const known=[
+      [/too many terms in compound select/i,'sql-compound-limit'],
+      [/too many sql variables|bind(?:ing)? (?:parameter|variable).*limit/i,'sql-binding-limit'],
+      [/expression tree|too many expressions|too many columns/i,'sql-expression-limit'],
+      [/too many subrequests|subrequest.*limit|too many queries|query count.*limit/i,'request-count-limit'],
+      [/rows? (?:read|scanned)|(?:read|scan).*rows?|row limit/i,'row-read-limit'],
+      [/memory|SQLITE_NOMEM|out of memory/i,'memory-limit'],
+      [/SQLITE_TOOBIG|string or blob too big|response.*size|result.*size/i,'result-size-limit'],
+      [/statement.*(?:length|size)|sql.*(?:length|size)/i,'sql-size-limit'],
+      [/timeout|timed out|deadline|SQLITE_INTERRUPT/i,'timeout'],
+      [/rate.limit|too many requests/i,'rate-limit'],
+      [/cpu|execution time/i,'cpu-limit'],
+      [/overload|limit|too many|resource/i,'resource-limit'],
+      [/D1|SQL|database/i,'database-query']
+    ];
+    const reason=known.find(([pattern])=>pattern.test(msg))?.[1]||'unexpected';
     console.warn('Portal request failed',reason);
     return fail('Portal data temporarily unavailable ('+reason+'). Please retry.',503);
   }
