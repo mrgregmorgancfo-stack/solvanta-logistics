@@ -458,6 +458,19 @@ export async function allContacts(request,db,user,stages={}) {
     if(p.has('expectedTotal')&&Number(p.get('expectedTotal'))!==results.length)return reply({error:'Directory count changed. Apply filters and retry.'},409);
     return exportResponse(results,format);
   }
+  // The default directory contains millions of rows. Compute the exact total
+  // from the lightweight status summary, and only resolve metadata for a
+  // bounded prefix of the indexed intake plus the other source rows.
+  if(!where&&sort==='email-asc'){
+    const summary=await db.prepare(directorySummarySql).bind().first();
+    const total=summary.AllContacts;
+    if((page-1)*size>=total)return reply({rows:[],total,stages,user:user.email,providers:providerChoices});
+    const limit=page*size;
+    const bound=await db.prepare("SELECT count(*) AS n,max(email) AS upper FROM (SELECT DISTINCT lower(trim(email)) AS email FROM preview_intake WHERE lower(trim(email))>'' ORDER BY lower(trim(email)) LIMIT ?)").bind(limit).first();
+    const upper=bound.n===limit?bound.upper:null;
+    const {results}=await db.prepare(exportRangeSql('',upper)+' SELECT '+fields.join(',')+' FROM classified ORDER BY email ASC LIMIT ? OFFSET ?').bind(size,(page-1)*size).all();
+    return reply({rows:await annotateDns(db,results.map(row=>({...row,total}))),total,stages,user:user.email,providers:providerChoices});
+  }
   const query=scopedSql+' SELECT '+fields.join(',')+', count(*) OVER() AS total FROM classified'+where+order+' LIMIT ? OFFSET ?';
   const {results}=await db.prepare(query).bind(...args,size,(page-1)*size).all();
   const total=results[0]?.total??(page===1?0:(await db.prepare(scopedSql+' SELECT count(*) AS total FROM classified'+where).bind(...args).first()).total);
