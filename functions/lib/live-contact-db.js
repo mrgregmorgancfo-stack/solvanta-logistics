@@ -14,32 +14,57 @@ export function liveContactDb(db){
  // Used only by the administrator-only contact directory and its summaries.
  return {prepare(sql){return db.prepare(sql.replace(/\bFROM supplier_directory\b/g,'FROM live_contact_directory').replace(/\bFROM suppliers\b/g,'FROM live_contact_suppliers'));}};
 }
-async function refreshOnce(operations,contacts){
- const [directory,suppliers]=await Promise.all([
-  operations.prepare('SELECT '+directoryColumns.join(',')+" FROM supplier_directory WHERE email IS NOT NULL AND trim(email)<>'' ORDER BY contact_id").all(),
-  operations.prepare('SELECT '+supplierColumns.join(',')+" FROM suppliers WHERE general_email IS NOT NULL AND trim(general_email)<>'' ORDER BY id").all()
- ]);
- const payload=[directory.results,suppliers.results];
- const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
- const digest=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
- const current=await contacts.prepare('SELECT digest FROM live_contact_projection_state WHERE id=1').first();
- if(current?.digest===digest)return;
- const statements=[contacts.prepare('DELETE FROM live_supplier_directory_projection'),contacts.prepare('DELETE FROM live_supplier_email_projection')];
- for(const [table,columns,rows] of [['live_supplier_directory_projection',directoryColumns,payload[0]],['live_supplier_email_projection',supplierColumns,payload[1]]]){
-  for(let start=0;start<rows.length;start+=Math.floor(90/columns.length)){
-   const batch=rows.slice(start,start+Math.floor(90/columns.length));
-   const values=batch.map(()=> '('+columns.map(()=>'?').join(',')+')').join(',');
-   statements.push(contacts.prepare('INSERT INTO '+table+' ('+columns.join(',')+') VALUES '+values).bind(...batch.flatMap(row=>columns.map(key=>row[key]??null))));
-  }
- }
- statements.push(contacts.prepare('INSERT INTO live_contact_projection_state(id,digest) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET digest=excluded.digest').bind(digest));
- // D1 batch is atomic; only reconstructible projections are replaced.
- await contacts.batch(statements);
+// Read a stable positional representation rather than hashing D1 result-object
+// key order. The REST and Worker SDK representations need not order keys alike.
+const snapshotQuery=(directory,suppliers,source)=>`SELECT
+ (SELECT json_group_array(json_array(${directoryColumns.join(',')})) FROM
+   (SELECT ${directoryColumns.join(',')} FROM ${directory}${source?" WHERE email IS NOT NULL AND trim(email)<>''":""} ORDER BY contact_id)) AS directory,
+ (SELECT json_group_array(json_array(${supplierColumns.join(',')})) FROM
+   (SELECT ${supplierColumns.join(',')} FROM ${suppliers}${source?" WHERE general_email IS NOT NULL AND trim(general_email)<>''":""} ORDER BY id)) AS suppliers`;
+const sourceSql=snapshotQuery('supplier_directory','suppliers',true);
+const projectionSql=snapshotQuery('live_supplier_directory_projection','live_supplier_email_projection',false);
+function validSnapshot(row){
+ if(!row||typeof row.directory!=='string'||typeof row.suppliers!=='string')throw new Error('Invalid snapshot result');
+ return row;
 }
-
-// Reconciliation may encounter a temporary D1 failure. Retry the same atomic
-// operation once while keeping the contact API closed if both attempts fail.
+async function stage(label,work){
+ try{return await work();}
+ catch(error){
+  // Do not return raw D1 messages: they may contain record details.
+  const err=new Error('Contact reconciliation failed: '+label,{cause:error});
+  err.stage=label;
+  throw err;
+ }
+}
+async function refreshOnce(operations,contacts){
+ const source=await stage('source-read',async()=>validSnapshot(await operations.prepare(sourceSql).first()));
+ const projected=await stage('projection-read',async()=>validSnapshot(await contacts.prepare(projectionSql).first()));
+ // Exact content equality includes every verification and suppression field.
+ // No state update, writes, or large batch is needed for identical snapshots.
+ if(source.directory===projected.directory&&source.suppliers===projected.suppliers)return;
+ await stage('projection-write',async()=>{
+  const payload=[JSON.parse(source.directory),JSON.parse(source.suppliers)];
+  const digestBytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
+  const digest=Array.from(new Uint8Array(digestBytes),v=>v.toString(16).padStart(2,'0')).join('');
+  const statements=[contacts.prepare('DELETE FROM live_supplier_directory_projection'),contacts.prepare('DELETE FROM live_supplier_email_projection')];
+  for(const [table,columns,rows] of [['live_supplier_directory_projection',directoryColumns,payload[0]],['live_supplier_email_projection',supplierColumns,payload[1]]]){
+   // One JSON argument per batch avoids both the SQL parameter limit and
+   // hundreds of individual statements when rebuilding larger projections.
+   const select=columns.map((_,i)=>"json_extract(value,'$["+i+"]')").join(',');
+   for(let start=0;start<rows.length;start+=100){
+    statements.push(contacts.prepare('INSERT INTO '+table+' ('+columns.join(',')+') SELECT '+select+' FROM json_each(?)').bind(JSON.stringify(rows.slice(start,start+100))));
+   }
+  }
+  statements.push(contacts.prepare('INSERT INTO live_contact_projection_state(id,digest) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET digest=excluded.digest').bind(digest));
+  await contacts.batch(statements);
+ });
+ await stage('projection-verify',async()=>{
+  const latest=validSnapshot(await operations.prepare(sourceSql).first());
+  const actual=validSnapshot(await contacts.prepare(projectionSql).first());
+  if(latest.directory!==actual.directory||latest.suppliers!==actual.suppliers)throw new Error('Projection differs from authority');
+ });
+}
 export async function refreshLiveContacts(operations,contacts){
  try{return await refreshOnce(operations,contacts);}
- catch{ return await refreshOnce(operations,contacts); }
+ catch{return await refreshOnce(operations,contacts);}
 }
